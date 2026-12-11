@@ -1,0 +1,25 @@
+name: keikaicraft_inventory
+description: "Keikaicraft Inventory - aplikasi manajemen inventaris UMKM handmade aksesoris."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Penyimpanan lokal untuk sesi login (simulasi lokal, tanpa backend).
+  shared_preferences: ^2.5.6
+  # Hash password lokal untuk data dummy.
+  crypto: ^3.0.8
+  material_ui: ^1.13.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

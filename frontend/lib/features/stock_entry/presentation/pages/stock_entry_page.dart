@@ -1,0 +1,356 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/empty_state.dart';
+import '../../../../core/widgets/kk_card.dart';
+import '../../../../core/widgets/kk_section_header.dart';
+import '../../../inventory/presentation/inventory_scope.dart';
+import '../../application/stock_entry_controller.dart';
+import '../../domain/stock_entry_record.dart';
+
+class StockEntryPage extends StatefulWidget {
+  const StockEntryPage({super.key});
+
+  @override
+  State<StockEntryPage> createState() => _StockEntryPageState();
+}
+
+class _StockEntryPageState extends State<StockEntryPage> {
+  StockEntryController? _controller;
+  StockEntryAction _action = StockEntryAction.bahanMasuk;
+  String? _itemId;
+  final TextEditingController _quantity = TextEditingController(text: '1');
+  final TextEditingController _reason = TextEditingController();
+  DateTime _date = DateTime.now();
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    _quantity.dispose();
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = InventoryScope.watch(context).snapshot;
+    if (snapshot == null) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.teal),
+      );
+    }
+    _controller ??= StockEntryController(snapshot);
+    return AnimatedBuilder(
+      animation: _controller!,
+      builder: (context, _) {
+        final StockEntryController controller = _controller!;
+        final List<StockEntryItem> choices = controller.items
+            .where(_matchesAction)
+            .toList();
+        if (_itemId == null || !choices.any((item) => item.id == _itemId)) {
+          _itemId = choices.firstOrNull?.id;
+        }
+        final StockEntryItem? selected = choices
+            .where((item) => item.id == _itemId)
+            .firstOrNull;
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final bool wide = constraints.maxWidth >= 780;
+            return SingleChildScrollView(
+              padding: EdgeInsets.symmetric(
+                horizontal: wide ? 32 : 16,
+                vertical: wide ? 28 : 20,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const KkSectionHeader(
+                        title: 'Pencatatan Stok',
+                        subtitle: 'Catat setiap perubahan agar riwayat inventaris tetap akurat.',
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      _formCard(choices, selected, controller),
+                      const SizedBox(height: AppSpacing.lg),
+                      _historyCard(controller),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  bool _matchesAction(StockEntryItem item) => switch (_action) {
+    StockEntryAction.bahanMasuk ||
+    StockEntryAction.bahanKeluar => item.type == 'Bahan Baku',
+    StockEntryAction.penjualan => item.type == 'Produk',
+    StockEntryAction.stockOpname => true,
+  };
+
+  Widget _formCard(
+    List<StockEntryItem> choices,
+    StockEntryItem? selected,
+    StockEntryController controller,
+  ) => KkCard(
+    padding: const EdgeInsets.all(AppSpacing.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KkSectionHeader(
+          title: 'Transaksi Baru',
+          subtitle:
+              'Stok saat ini: ${selected == null ? '—' : '${selected.stock} ${selected.unit}'}',
+          dense: true,
+        ),
+        const SizedBox(height: AppSpacing.md),
+        DropdownButtonFormField<StockEntryAction>(
+          initialValue: _action,
+          decoration: const InputDecoration(labelText: 'Jenis transaksi'),
+          items: StockEntryAction.values
+              .map(
+                (action) =>
+                    DropdownMenuItem(value: action, child: Text(action.label)),
+              )
+              .toList(),
+          onChanged: (value) => setState(() {
+            _action = value ?? _action;
+            _itemId = null;
+          }),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        DropdownButtonFormField<String>(
+          key: ValueKey<String>(
+            'item-${_action.name}-${choices.map((item) => item.id).join()}',
+          ),
+          initialValue: selected?.id,
+          decoration: const InputDecoration(labelText: 'Produk atau bahan'),
+          items: choices
+              .map(
+                (item) => DropdownMenuItem(
+                  value: item.id,
+                  child: Text(
+                    '${item.name} · ${item.stock} ${item.unit}',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (value) => setState(() => _itemId = value),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (selected != null)
+          _QuickQuantity(quantity: _quantity, unit: selected.unit),
+        const SizedBox(height: AppSpacing.sm),
+        TextField(
+          controller: _reason,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'Alasan / keterangan',
+            hintText:
+                'Contoh: Pembelian supplier, rusak, penjualan marketplace…',
+            alignLabelWithHint: true,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          onPressed: _pickDate,
+          icon: const Icon(Icons.calendar_today_outlined, size: 17),
+          label: Text(
+            'Tanggal ${_date.day.toString().padLeft(2, '0')}/${_date.month.toString().padLeft(2, '0')}/${_date.year}',
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        FilledButton.icon(
+          onPressed: selected == null
+              ? null
+              : () => _save(controller, selected),
+          icon: const Icon(Icons.save_outlined),
+          label: const Text('Simpan Transaksi'),
+        ),
+        if (controller.lastRecord != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _repeat(controller),
+              icon: const Icon(Icons.replay_rounded, size: 17),
+              label: const Text('Ulangi catatan terakhir'),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Future<void> _pickDate() async {
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365)),
+    );
+    if (picked != null && mounted) setState(() => _date = picked);
+  }
+
+  void _save(StockEntryController controller, StockEntryItem item) {
+    final double? amount = double.tryParse(_quantity.text.replaceAll(',', '.'));
+    if (_reason.text.trim().isEmpty) {
+      _message('Alasan perubahan stok wajib diisi.');
+      return;
+    }
+    if (amount == null || amount <= 0) {
+      _message('Masukkan jumlah yang lebih besar dari nol.');
+      return;
+    }
+    if (_action == StockEntryAction.stockOpname && amount < 0) {
+      _message('Stok hasil opname tidak boleh negatif.');
+      return;
+    }
+    final bool saved = controller.record(
+      itemId: item.id,
+      action: _action,
+      quantity: amount,
+      reason: _reason.text,
+      date: _date,
+    );
+    if (!saved) {
+      _message(
+        _action == StockEntryAction.stockOpname
+            ? 'Gagal menyimpan stock opname.'
+            : 'Stok tidak cukup untuk transaksi ini.',
+      );
+      return;
+    }
+    _quantity.text = '1';
+    _reason.clear();
+    _message('Transaksi berhasil dicatat.');
+  }
+
+  void _repeat(StockEntryController controller) {
+    final StockEntryRecord? previous = controller.lastRecord;
+    if (previous == null) return;
+    final String reason = _reason.text.trim().isEmpty
+        ? previous.reason
+        : _reason.text.trim();
+    final bool saved = controller.repeatLast(reason: reason, date: _date);
+    if (!saved) {
+      _message(
+        'Catatan terakhir tidak dapat diulang. Periksa stok dan alasan.',
+      );
+      return;
+    }
+    _quantity.text = '1';
+    _reason.clear();
+    _message('Catatan terakhir berhasil diulang.');
+  }
+
+  void _message(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+
+  Widget _historyCard(StockEntryController controller) => KkCard(
+    padding: const EdgeInsets.all(AppSpacing.lg),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        KkSectionHeader(
+          title: 'Riwayat Perubahan Stok',
+          subtitle: '${controller.history.length} transaksi tercatat',
+          dense: true,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (controller.history.isEmpty)
+          const EmptyState(
+            icon: Icons.history_rounded,
+            title: 'Belum ada transaksi',
+            message: 'Transaksi yang disimpan akan tampil di sini.',
+            compact: true,
+          )
+        else
+          for (final StockEntryRecord record in controller.history)
+            _HistoryTile(record: record),
+      ],
+    ),
+  );
+}
+
+class _QuickQuantity extends StatelessWidget {
+  const _QuickQuantity({required this.quantity, required this.unit});
+  final TextEditingController quantity;
+  final String unit;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      IconButton.filledTonal(
+        onPressed: () {
+          final double current = double.tryParse(quantity.text) ?? 1;
+          quantity.text = (current - 1).clamp(1, double.infinity).toString();
+        },
+        icon: const Icon(Icons.remove),
+      ),
+      Expanded(
+        child: TextField(
+          controller: quantity,
+          textAlign: TextAlign.center,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: 'Jumlah ($unit)'),
+        ),
+      ),
+      IconButton.filledTonal(
+        onPressed: () {
+          final double current = double.tryParse(quantity.text) ?? 0;
+          quantity.text = (current + 1).toString();
+        },
+        icon: const Icon(Icons.add),
+      ),
+    ],
+  );
+}
+
+class _HistoryTile extends StatelessWidget {
+  const _HistoryTile({required this.record});
+  final StockEntryRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool positive =
+        record.action == StockEntryAction.bahanMasuk ||
+        (record.action == StockEntryAction.stockOpname &&
+            record.stockAfter >= record.stockBefore);
+    final Color color = positive ? AppColors.teal : AppColors.forest;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          color: AppColors.sage,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Icon(
+          positive ? Icons.add_rounded : Icons.remove_rounded,
+          color: color,
+        ),
+      ),
+      title: Text(
+        record.item,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      subtitle: Text(
+        '${record.action.label} · ${record.reason}\n${record.date.day}/${record.date.month}/${record.date.year} · Stok akhir ${record.stockAfter} ${record.unit}',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: Text(
+        '${positive ? '+' : '-'}${record.quantity} ${record.unit}',
+        style: TextStyle(fontWeight: FontWeight.w800, color: color),
+      ),
+    );
+  }
+}

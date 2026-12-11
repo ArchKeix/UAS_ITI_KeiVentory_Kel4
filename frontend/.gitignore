@@ -1,0 +1,69 @@
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+coverage/
+doc/api/
+
+# Flutter generated files
+ios/Flutter/.last_build_id
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+macos/Flutter/GeneratedPluginRegistrant.swift
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+
+# Android local configuration and build outputs
+android/local.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# VS Code: aktifkan aturan ini jika pengaturan editor bersifat pribadi
+.vscode/
+
+# Widget Preview
+.widget_preview/
+
+# Build / tool artifacts
+.build/
+.buildlog/
+migrate_working_dir/
+
+# Logs and temporary files
+*.log
+*.swp
+*.swo
+*.pyc
+*.class
+
+# Signing keys and secrets
+.env
+.env.*
+**/*.jks
+**/*.keystore
+**/key.properties
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Other tools
+.atom/
+.svn/
+.swiftpm/
+
+# Flutter symbolication / obfuscation output
+app.*.symbols
+app.*.map.json
