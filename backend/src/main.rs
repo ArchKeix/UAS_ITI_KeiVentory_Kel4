@@ -22,6 +22,10 @@ use tower_http::{
 };
 
 mod master_data;
+mod dashboard;
+mod monitoring;
+mod notifications;
+mod reports;
 pub(crate) use master_data::routes as master_data_routes;
 
 #[derive(Clone)]
@@ -120,6 +124,10 @@ async fn run() -> anyhow_free::Result<()> {
         .route("/api/auth/change-password", post(change_password))
         .route("/api/auth/logout", post(logout))
         .merge(master_data_routes())
+        .merge(dashboard::routes())
+        .merge(monitoring::routes())
+        .merge(notifications::routes())
+        .merge(reports::routes())
         .layer(cors.allow_methods(Any).allow_headers(Any))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
