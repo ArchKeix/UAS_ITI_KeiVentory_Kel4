@@ -51,6 +51,14 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
+  test('username tersimpan terpisah dari sesi login', () async {
+    await AuthLocalStorage.saveUsername('admin');
+    expect(await AuthLocalStorage.readUsername(), 'admin');
+
+    await AuthLocalStorage.saveUsername(null);
+    expect(await AuthLocalStorage.readUsername(), isNull);
+  });
+
   testWidgets('layar login tampil dengan dua field input', (tester) async {
     await _pumpApp(tester, _controller());
 

@@ -41,15 +41,15 @@ class AuthController extends ChangeNotifier {
   /// Dipanggil sekali saat aplikasi dibuka untuk memulihkan sesi.
   Future<void> restoreSession() async {
     _fatalError = null;
-    if (_status != AuthStatus.initial) return;
+    if (_status == AuthStatus.authenticated) return;
 
     try {
       final AppUser? user = await repository.currentUser();
       _applyUser(user);
     } on Object {
       _fatalError =
-          'Penyimpanan sesi tidak dapat dibaca. Pastikan penyimpanan '
-          'perangkat aktif.';
+          'Sesi tidak dapat dipulihkan. Periksa koneksi server dan '
+          'penyimpanan perangkat, lalu coba lagi.';
       _status = AuthStatus.unauthenticated;
       _errorMessage = null;
       notifyListeners();

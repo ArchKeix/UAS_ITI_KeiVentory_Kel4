@@ -10,9 +10,9 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # Penyimpanan lokal untuk sesi login (simulasi lokal, tanpa backend).
+  flutter_secure_storage: ^9.2.4
+  http: ^1.2.2
   shared_preferences: ^2.5.6
-  # Hash password lokal untuk data dummy.
   crypto: ^3.0.8
   material_ui: ^1.13.0
 
