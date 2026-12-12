@@ -110,10 +110,10 @@ Prioritas memakai MoSCoW: **M** (wajib), **S** (sebaiknya ada), **C** (opsional)
 
 | ID | Kebutuhan | Prioritas | Status terhadap codebase |
 | ----- | ----- | ----- | ----- |
-| FR-10 | Produk dengan nama, kategori, harga, stok minimum; varian menjadi item terpisah | M | 🟡 Form dan state lokal tersedia; foto belum ada. Data belum terhubung database/persisten. |
-| FR-11 | Bahan dengan nama, satuan, stok/minimum, harga beli | M | 🟡 Form dan state lokal tersedia; belum tersimpan di backend/database. |
-| FR-12 | Resep bahan per produk untuk hitung pemakaian | S | 🟡 Model/form resep lokal tersedia; belum menjadi sumber data persisten terpadu. |
-| FR-13 | Arsipkan produk/bahan tanpa menghapus riwayat | S | 🟡 Aksi arsip lokal tersedia; belum tersimpan lintas sesi. |
+| FR-10 | Produk dengan nama, kategori, harga, stok minimum; varian menjadi item terpisah | M | ✅ CRUD produk terhubung ke API/Turso dan sudah diuji melalui HTTP; foto produk bersifat opsional dan belum dibuat. |
+| FR-11 | Bahan dengan nama, satuan, stok/minimum, harga beli | M | ✅ CRUD bahan terhubung ke API/Turso dan sudah diuji melalui HTTP; transaksi perubahan stok belum termasuk Data Master. |
+| FR-12 | Resep bahan per produk untuk hitung pemakaian | S | ✅ Resep disimpan bersama produk di Turso, divalidasi terhadap bahan yang tersedia, dan sudah diuji melalui HTTP. Integrasi pengurangan stok produksi belum dibuat. |
+| FR-13 | Arsipkan produk/bahan tanpa menghapus riwayat | S | — Dikeluarkan dari cakupan atas permintaan pengguna. Penghapusan permanen dengan konfirmasi menggantikan arsip, sehingga tidak menjamin pelestarian riwayat. |
 
 
 ### 7.3 Pencatatan Stok

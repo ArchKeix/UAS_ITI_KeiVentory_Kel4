@@ -2,7 +2,7 @@
 
 ## Ringkasan kondisi
 
-Aplikasi mempunyai frontend Flutter dengan prototipe beberapa layar inventaris, dashboard, monitoring, produksi, notifikasi, laporan, dan data master. Sebagian besar fitur operasional masih berjalan memakai state lokal dan/atau data dummy; belum terhubung ke penyimpanan inventaris persisten/backend. Backend Rust saat ini berfokus pada autentikasi single-user dengan Turso/libSQL.
+Aplikasi mempunyai frontend Flutter dengan prototipe beberapa layar inventaris, dashboard, monitoring, produksi, notifikasi, laporan, dan data master. Sebagian besar fitur operasional masih berjalan memakai state lokal dan/atau data dummy; modul Data Master sudah terhubung ke API Rust dan penyimpanan Turso/libSQL. Backend Rust menyediakan autentikasi single-user serta endpoint persisten untuk produk, bahan, dan resep, termasuk penghapusan.
 
 Status pada bagian 7 PRD sudah diselaraskan dengan bukti implementasi di codebase. Status `🟡` berarti UI/logika prototipe ada, tetapi belum memenuhi implementasi produksi/persisten penuh. Status `❌` berarti kebutuhan belum diimplementasikan secara fungsional. Login merupakan bagian yang paling lengkap dan endpoint-nya pernah diuji terhadap database.
 
@@ -11,13 +11,13 @@ Status pada bagian 7 PRD sudah diselaraskan dengan bukti implementasi di codebas
 ### 7.1 Login
 - FR-01 ✅ Login API username/password, JWT dan pemulihan sesi tersedia; login dan `/me` pernah lolos uji integrasi.
 - FR-02 ✅ Seed akun tunggal tersedia. Tabel khusus autentikasi: `keikaicraft_users`.
-- FR-03 ✅ Endpoint/logout/ganti password serta alur UI tersedia. Perlu uji alur menyeluruh lagi setelah konfigurasi database terkini.
+- FR-03 ✅ Endpoint/logout/ganti password serta alur UI tersedia. Login nyata dengan akun admin dan password aktif terakhir berhasil diuji melalui API; password tidak dicatat di checkpoint.
 
 ### 7.2 Data Master
-- FR-10 🟡 CRUD produk lokal termasuk kategori/harga/stok minimum; foto belum tersedia dan belum persisten.
-- FR-11 🟡 Form/state bahan lokal; belum tersimpan ke backend.
-- FR-12 🟡 Model dan UI resep ada secara lokal; belum menjadi data persisten terintegrasi.
-- FR-13 🟡 Arsip lokal tersedia; tidak persisten lintas sesi.
+- FR-10 ✅ CRUD produk terhubung ke API/Turso, termasuk kategori, harga, stok minimum, dan validasi; foto produk bersifat opsional dan belum dibuat.
+- FR-11 ✅ CRUD bahan terhubung ke API/Turso, termasuk satuan, stok awal, stok minimum, dan harga beli; transaksi perubahan stok berada di fitur 7.3.
+- FR-12 ✅ Resep produk divalidasi terhadap bahan yang ada dan disimpan di Turso; integrasi pengurangan stok produksi berada di fitur 7.4.
+- FR-13 — Fitur arsip dikeluarkan dari cakupan atas permintaan pengguna. Sebagai gantinya tersedia hapus permanen dengan konfirmasi; ini tidak memenuhi kebutuhan arsip dan pelestarian riwayat pada PRD awal.
 
 ### 7.3 Pencatatan Stok
 - FR-20 🟡 Form bahan masuk lokal.
@@ -54,27 +54,30 @@ Status pada bagian 7 PRD sudah diselaraskan dengan bukti implementasi di codebas
 
 ## Bukti dan pemeriksaan
 
-- Backend memuat endpoint `/health`, `/api/auth/login`, `/api/auth/me`, `/api/auth/change-password`, `/api/auth/logout`.
+- Backend memuat endpoint `/health`, `/api/auth/login`, `/api/auth/me`, `/api/auth/change-password`, `/api/auth/logout`, serta endpoint `/api/master-data` untuk load, simpan, dan hapus produk/bahan.
 - Seed admin menggunakan Argon2id dan tabel `keikaicraft_users`.
-- Login API dan pembacaan profil token sebelumnya berhasil diuji. Uji tersebut hanya membuktikan autentikasi, bukan fitur inventaris.
-- `cargo test` pernah berhasil (belum ada unit test backend).
-- `flutter analyze` pernah lulus setelah perubahan auth, tetapi tes Flutter keseluruhan pernah gagal pada 7 tes yang mencakup tes autentikasi demo lawas dan isu layout/notifikasi di fitur lain. Jangan anggap seluruh aplikasi sudah lulus tes.
-- Dashboard dan inventory repository secara eksplisit memakai `DashboardDummyData`; production, notifikasi, master data dan pencatatan stok juga memakai state lokal.
+- Tabel Turso `master_products` dan `master_materials` telah dimigrasikan untuk menghapus kolom `archived`. Record yang sebelumnya diarsipkan tidak dihapus dan kini muncul dalam daftar.
+- Login nyata dengan `admin` dan password aktif terakhir berhasil; token dipakai untuk memanggil `/me` dan seluruh alur Data Master melalui HTTP.
+- Uji HTTP nyata berhasil untuk login admin, tambah produk/bahan, penolakan hapus bahan yang dipakai resep (409), hapus produk/bahan, reload, ID tidak ditemukan (404), dan akses tanpa token (401); data uji dibersihkan.
+- Test Flutter Data Master: 13 passed, termasuk konfirmasi/batal hapus dan pesan gagal. `flutter analyze`: No issues found. Test backend Data Master: 4 passed.
+- Test Flutter keseluruhan belum dianggap lulus; sebelumnya masih ada kegagalan pada fitur lama/layout. Jangan anggap seluruh aplikasi sudah lulus tes.
+- Dashboard dan inventory repository secara eksplisit memakai `DashboardDummyData`; production, notifikasi, dan pencatatan stok masih memakai state lokal. Data Master kini memakai repository API.
 
 ## Batasan penting
 
 - Status fitur menilai kondisi codebase yang diperiksa, bukan klaim aplikasi siap produksi atau 100% memenuhi PRD.
 - Jangan menandai fitur prototipe sebagai selesai/berjalan 100% sebelum terintegrasi dengan database, diuji pada alur UI, dan tes relevannya lulus.
-- Kredensial awal yang pernah dibuat: username `admin`, password `admin123`. Ganti dengan password kuat sebelum pemakaian nyata.
+- Akun `admin` sudah berhasil diuji dengan password aktif terakhir. Jangan menyimpan atau menuliskan password di repository/checkpoint; ganti password bila password tersebut pernah dibagikan.
 - Jangan commit `.env` atau membagikan `DATABASE_TOKEN`/`JWT_SECRET`.
 - Frontend membutuhkan `API_BASE_URL` saat build/run. Backend perlu berjalan pada alamat yang dapat dijangkau perangkat; APK tidak menjalankan backend secara otomatis.
+- Penghapusan bersifat permanen. Integritas referensi resep diperiksa sebelum menghapus bahan, tetapi pemeriksaan tersebut belum atomik terhadap penyimpanan resep bersamaan; transaksi stok/riwayat persisten juga belum diimplementasikan.
 
 ## Langkah berikut yang disarankan
 
-1. Tambahkan migrasi tabel inventaris dan repository/backend API untuk master produk/bahan.
-2. Hubungkan Flutter ke API dan persistensikan perubahan master.
-3. Implementasikan transaksi stok dan riwayat secara atomik di database.
-4. Integrasikan produksi/pesanan dengan stok/resep melalui transaksi database.
-5. Ganti dashboard, monitoring, notifikasi, dan laporan agar memakai data backend nyata.
+1. Lengkapi test UI/integrasi Flutter untuk tambah/edit dan validasi halaman Data Master; test konfirmasi dan kegagalan hapus sudah tersedia.
+2. Tambahkan integrasi transaksi stok dan riwayat secara atomik di database.
+3. Integrasikan produksi/pesanan dengan stok dan resep melalui transaksi database.
+4. Ganti dashboard, monitoring, notifikasi, dan laporan agar memakai data backend nyata.
+5. Implementasikan foto produk jika masih diwajibkan PRD.
 6. Buat ekspor CSV/PDF dan integrasi notifikasi bila masih masuk ruang lingkup.
-7. Perbarui/tambahkan tes integrasi dan UI; selesaikan tes yang gagal sebelum menyebut cakupan penuh.
+7. Jalankan dan pisahkan kegagalan test seluruh aplikasi; selesaikan regresi sebelum menyebut cakupan penuh.
