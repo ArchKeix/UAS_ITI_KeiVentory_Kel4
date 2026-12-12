@@ -9,20 +9,23 @@ import '../../application/master_data_controller.dart';
 import '../../domain/master_models.dart';
 
 class MasterDataPage extends StatefulWidget {
-  const MasterDataPage({super.key});
+  const MasterDataPage({super.key, this.controller});
+
+  /// Dapat diinjeksi pada pengujian; default memakai repository API.
+  final MasterDataController? controller;
 
   @override
   State<MasterDataPage> createState() => _MasterDataPageState();
 }
 
 class _MasterDataPageState extends State<MasterDataPage> {
-  late final MasterDataController _controller = MasterDataController();
+  late final MasterDataController _controller =
+      widget.controller ?? MasterDataController();
   int _tab = 0;
-  bool _showArchived = false;
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (widget.controller == null) _controller.dispose();
     super.dispose();
   }
 
@@ -48,26 +51,52 @@ class _MasterDataPageState extends State<MasterDataPage> {
                     subtitle: 'Kelola katalog produk, bahan baku, dan resep',
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (int i = 0; i < 3; i++)
-                        ChoiceChip(
-                          label: Text(['Produk', 'Bahan Baku', 'Resep'][i]),
-                          selected: _tab == i,
-                          selectedColor: AppColors.lime,
-                          onSelected: (_) => setState(() => _tab = i),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (_tab < 2) _archiveToggle(),
-                  if (_tab == 0)
-                    _productList()
-                  else if (_tab == 1)
-                    _materialList()
-                  else
-                    _recipeList(),
+                  if (_controller.loading)
+                    const Center(child: CircularProgressIndicator())
+                  else if (_controller.error != null) ...[
+                    Text(
+                      _controller.error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    if (_controller.products.isEmpty &&
+                        _controller.materials.isEmpty)
+                      TextButton(
+                        onPressed: _controller.load,
+                        child: const Text('Coba lagi'),
+                      ),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
+                  if (_controller.loading)
+                    const SizedBox.shrink()
+                  else if (_controller.error != null &&
+                      _controller.products.isEmpty &&
+                      _controller.materials.isEmpty)
+                    const Text(
+                      'Data belum dapat dimuat. Periksa koneksi lalu coba lagi.',
+                    )
+                  else ...[
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (int i = 0; i < 3; i++)
+                          ChoiceChip(
+                            label: Text(['Produk', 'Bahan Baku', 'Resep'][i]),
+                            selected: _tab == i,
+                            selectedColor: AppColors.lime,
+                            onSelected: (_) => setState(() => _tab = i),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (_tab == 0)
+                      _productList()
+                    else if (_tab == 1)
+                      _materialList()
+                    else
+                      _recipeList(),
+                  ],
                 ],
               ),
             ),
@@ -77,21 +106,10 @@ class _MasterDataPageState extends State<MasterDataPage> {
     ),
   );
 
-  Widget _archiveToggle() => Align(
-    alignment: Alignment.centerRight,
-    child: TextButton.icon(
-      onPressed: () => setState(() => _showArchived = !_showArchived),
-      icon: Icon(
-        _showArchived ? Icons.inventory_2_outlined : Icons.archive_outlined,
-      ),
-      label: Text(_showArchived ? 'Lihat aktif' : 'Lihat arsip'),
-    ),
-  );
-
   Widget _productList() {
-    final List<MasterProduct> items = _controller.products
-        .where((item) => item.archived == _showArchived)
-        .toList();
+    final List<MasterProduct> items = List<MasterProduct>.of(
+      _controller.products,
+    );
     return KkCard(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
@@ -136,12 +154,13 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       onPressed: () => _editProduct(item),
                       icon: const Icon(Icons.edit_outlined),
                     ),
-                    if (!item.archived)
-                      IconButton(
-                        tooltip: 'Arsipkan produk',
-                        onPressed: () => _controller.archiveProduct(item.id),
-                        icon: const Icon(Icons.archive_outlined),
-                      ),
+                    IconButton(
+                      tooltip: 'Hapus produk',
+                      onPressed: _controller.saving
+                          ? null
+                          : () => _deleteProduct(item),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
                   ],
                 ),
                 onTap: () => _showProductDetail(item),
@@ -152,9 +171,9 @@ class _MasterDataPageState extends State<MasterDataPage> {
   }
 
   Widget _materialList() {
-    final List<MasterMaterial> items = _controller.materials
-        .where((item) => item.archived == _showArchived)
-        .toList();
+    final List<MasterMaterial> items = List<MasterMaterial>.of(
+      _controller.materials,
+    );
     return KkCard(
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
@@ -192,14 +211,23 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                trailing: item.archived
-                    ? null
-                    : IconButton(
-                        tooltip: 'Opsi bahan',
-                        onPressed: () => _materialActions(item),
-                        icon: const Icon(Icons.more_vert),
-                      ),
-                onTap: () => _editMaterial(item),
+                trailing: Wrap(
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit bahan',
+                      onPressed: () => _editMaterial(item),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Hapus bahan',
+                      onPressed: _controller.saving
+                          ? null
+                          : () => _deleteMaterial(item),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
+                ),
+                onTap: () => _showMaterialDetail(item),
               ),
         ],
       ),
@@ -209,9 +237,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
   Widget _recipeList() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final MasterProduct product in _controller.products.where(
-        (item) => !item.archived,
-      ))
+      for (final MasterProduct product in _controller.products)
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
           child: KkCard(
@@ -255,9 +281,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
 
   Widget _recipeNeedSummary() {
     final Map<String, double> totals = {};
-    for (final MasterProduct product in _controller.products.where(
-      (item) => !item.archived,
-    )) {
+    for (final MasterProduct product in _controller.products) {
       for (final MapEntry<String, double> component in product.recipe.entries) {
         totals[component.key] =
             (totals[component.key] ?? 0) +
@@ -290,7 +314,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
 
   String _materialName(String id) =>
       _controller.materials.where((item) => item.id == id).firstOrNull?.name ??
-      'Bahan diarsipkan';
+      'Bahan tidak ditemukan';
   String _unit(String id) =>
       _controller.materials.where((item) => item.id == id).firstOrNull?.unit ??
       '';
@@ -306,7 +330,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
           Text('Kategori: ${item.category}'),
           Text('Harga jual: ${_money(item.price)}'),
           Text('Batas minimum: ${item.minimumStock} pcs'),
-          Text('Kode: ${item.id}'),
+          Text('Kode produk: ${item.id}'),
         ],
       ),
       actions: [
@@ -352,6 +376,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                     controller: name,
                     decoration: const InputDecoration(labelText: 'Nama produk'),
                   ),
+                  const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: category,
                     decoration: const InputDecoration(labelText: 'Kategori'),
@@ -373,6 +398,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                     onChanged: (value) =>
                         setDialogState(() => category = value ?? category),
                   ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: price,
                     keyboardType: TextInputType.number,
@@ -380,6 +406,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       labelText: 'Harga jual (Rp)',
                     ),
                   ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: minimum,
                     keyboardType: TextInputType.number,
@@ -387,48 +414,60 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       labelText: 'Stok minimum (pcs)',
                     ),
                   ),
+                  const SizedBox(height: 20),
+                  if (_controller.error != null)
+                    Text(
+                      _controller.error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   const Align(
                     alignment: Alignment.centerLeft,
                     child: Text('Kebutuhan bahan per produk'),
                   ),
-                  for (final MasterMaterial material
-                      in _controller.materials.where(
-                        (value) => !value.archived,
-                      ))
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            material.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                  const SizedBox(height: 12),
+                  for (final MasterMaterial material in _controller.materials)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              material.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
-                        SizedBox(
-                          width: 92,
-                          child: TextFormField(
-                            key: ValueKey<String>(
-                              '${item?.id}-${material.id}-${recipe[material.id]}',
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 110,
+                            child: TextFormField(
+                              key: ValueKey<String>(
+                                '${item?.id}-${material.id}-${recipe[material.id]}',
+                              ),
+                              initialValue:
+                                  recipe[material.id]?.toString() ?? '',
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: InputDecoration(
+                                hintText: material.unit,
+                              ),
+                              onChanged: (value) {
+                                final double? amount = double.tryParse(value);
+                                if (amount == null || amount <= 0) {
+                                  recipe.remove(material.id);
+                                } else {
+                                  recipe[material.id] = amount;
+                                }
+                              },
                             ),
-                            initialValue: recipe[material.id]?.toString() ?? '',
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: material.unit,
-                            ),
-                            onChanged: (value) {
-                              final double? amount = double.tryParse(value);
-                              if (amount == null || amount <= 0) {
-                                recipe.remove(material.id);
-                              } else {
-                                recipe[material.id] = amount;
-                              }
-                            },
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                 ],
               ),
@@ -440,26 +479,33 @@ class _MasterDataPageState extends State<MasterDataPage> {
               child: const Text('Batal'),
             ),
             FilledButton(
-              onPressed: () {
-                final int? parsedPrice = int.tryParse(price.text);
-                final int? parsedMinimum = int.tryParse(minimum.text);
-                if (name.text.trim().isEmpty ||
-                    parsedPrice == null ||
-                    parsedPrice < 0 ||
-                    parsedMinimum == null ||
-                    parsedMinimum < 0) {
-                  return;
-                }
-                _controller.saveProduct(
-                  id: item?.id,
-                  name: name.text.trim(),
-                  category: category,
-                  price: parsedPrice,
-                  minimumStock: parsedMinimum,
-                  recipe: recipe,
-                );
-                Navigator.pop(context);
-              },
+              onPressed: _controller.saving
+                  ? null
+                  : () async {
+                      final int? parsedPrice = int.tryParse(price.text);
+                      final int? parsedMinimum = int.tryParse(minimum.text);
+                      if (name.text.trim().isEmpty ||
+                          parsedPrice == null ||
+                          parsedPrice < 0 ||
+                          parsedMinimum == null ||
+                          parsedMinimum < 0) {
+                        return;
+                      }
+                      final success = await _controller.saveProduct(
+                        id: item?.id,
+                        name: name.text.trim(),
+                        category: category,
+                        price: parsedPrice,
+                        minimumStock: parsedMinimum,
+                        recipe: recipe,
+                      );
+                      if (!context.mounted) return;
+                      if (success) {
+                        Navigator.pop(context);
+                      } else {
+                        setDialogState(() {});
+                      }
+                    },
               child: const Text('Simpan'),
             ),
           ],
@@ -470,6 +516,37 @@ class _MasterDataPageState extends State<MasterDataPage> {
     price.dispose();
     minimum.dispose();
   }
+
+  void _showMaterialDetail(MasterMaterial item) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(item.name),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Satuan: ${item.unit}'),
+          Text('Stok awal: ${item.openingStock} ${item.unit}'),
+          Text('Batas minimum: ${item.minimumStock} ${item.unit}'),
+          Text('Harga beli terakhir: ${_money(item.lastPurchasePrice)}'),
+          Text('Kode: ${item.id}'),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Tutup'),
+        ),
+        FilledButton(
+          onPressed: () {
+            Navigator.pop(context);
+            _editMaterial(item);
+          },
+          child: const Text('Edit'),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _editMaterial([MasterMaterial? item]) async {
     final TextEditingController name = TextEditingController(text: item?.name);
@@ -498,6 +575,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                     controller: name,
                     decoration: const InputDecoration(labelText: 'Nama bahan'),
                   ),
+                  const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     initialValue: unit,
                     decoration: const InputDecoration(labelText: 'Satuan'),
@@ -512,13 +590,21 @@ class _MasterDataPageState extends State<MasterDataPage> {
                     onChanged: (value) =>
                         setDialogState(() => unit = value ?? unit),
                   ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: opening,
+                    enabled: item == null,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(labelText: 'Stok awal'),
+                    decoration: InputDecoration(
+                      labelText: 'Stok awal',
+                      helperText: item == null
+                          ? null
+                          : 'Stok diubah melalui pencatatan stok.',
+                    ),
                   ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: minimum,
                     keyboardType: const TextInputType.numberWithOptions(
@@ -528,6 +614,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       labelText: 'Stok minimum',
                     ),
                   ),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: price,
                     keyboardType: TextInputType.number,
@@ -535,6 +622,14 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       labelText: 'Harga beli terakhir (Rp)',
                     ),
                   ),
+                  const SizedBox(height: 16),
+                  if (_controller.error != null)
+                    Text(
+                      _controller.error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -545,29 +640,38 @@ class _MasterDataPageState extends State<MasterDataPage> {
               child: const Text('Batal'),
             ),
             FilledButton(
-              onPressed: () {
-                final double? startStock = double.tryParse(opening.text);
-                final double? minimumStock = double.tryParse(minimum.text);
-                final int? purchasePrice = int.tryParse(price.text);
-                if (name.text.trim().isEmpty ||
-                    startStock == null ||
-                    startStock < 0 ||
-                    minimumStock == null ||
-                    minimumStock < 0 ||
-                    purchasePrice == null ||
-                    purchasePrice < 0) {
-                  return;
-                }
-                _controller.saveMaterial(
-                  id: item?.id,
-                  name: name.text.trim(),
-                  unit: unit,
-                  openingStock: startStock,
-                  minimumStock: minimumStock,
-                  lastPurchasePrice: purchasePrice,
-                );
-                Navigator.pop(context);
-              },
+              onPressed: _controller.saving
+                  ? null
+                  : () async {
+                      final double? startStock = double.tryParse(opening.text);
+                      final double? minimumStock = double.tryParse(
+                        minimum.text,
+                      );
+                      final int? purchasePrice = int.tryParse(price.text);
+                      if (name.text.trim().isEmpty ||
+                          startStock == null ||
+                          startStock < 0 ||
+                          minimumStock == null ||
+                          minimumStock < 0 ||
+                          purchasePrice == null ||
+                          purchasePrice < 0) {
+                        return;
+                      }
+                      final success = await _controller.saveMaterial(
+                        id: item?.id,
+                        name: name.text.trim(),
+                        unit: unit,
+                        openingStock: startStock,
+                        minimumStock: minimumStock,
+                        lastPurchasePrice: purchasePrice,
+                      );
+                      if (!context.mounted) return;
+                      if (success) {
+                        Navigator.pop(context);
+                      } else {
+                        setDialogState(() {});
+                      }
+                    },
               child: const Text('Simpan'),
             ),
           ],
@@ -580,29 +684,56 @@ class _MasterDataPageState extends State<MasterDataPage> {
     price.dispose();
   }
 
-  void _materialActions(MasterMaterial item) => showModalBottomSheet<void>(
-    context: context,
-    builder: (context) => SafeArea(
-      child: Wrap(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Edit bahan'),
-            onTap: () {
-              Navigator.pop(context);
-              _editMaterial(item);
-            },
+  Future<void> _deleteProduct(MasterProduct item) async {
+    final bool confirmed = await _confirmDelete(
+      'Hapus produk?',
+      'Produk "${item.name}" beserta resepnya akan dihapus permanen.',
+    );
+    if (!confirmed) return;
+    final bool success = await _controller.deleteProduct(item.id);
+    if (!context.mounted) return;
+    if (!success) _showError();
+  }
+
+  Future<void> _deleteMaterial(MasterMaterial item) async {
+    final bool confirmed = await _confirmDelete(
+      'Hapus bahan?',
+      'Bahan "${item.name}" akan dihapus permanen. Bahan yang masih dipakai pada resep produk tidak dapat dihapus.',
+    );
+    if (!confirmed) return;
+    final bool success = await _controller.deleteMaterial(item.id);
+    if (!context.mounted) return;
+    if (!success) _showError();
+  }
+
+  Future<bool> _confirmDelete(String title, String message) async {
+    final bool? result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
           ),
-          ListTile(
-            leading: const Icon(Icons.archive_outlined),
-            title: const Text('Arsipkan bahan'),
-            onTap: () {
-              _controller.archiveMaterial(item.id);
-              Navigator.pop(context);
-            },
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
           ),
         ],
       ),
+    );
+    return result ?? false;
+  }
+
+  void _showError() => ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(_controller.error ?? 'Data master gagal dihapus.'),
+      backgroundColor: Theme.of(context).colorScheme.error,
     ),
   );
 

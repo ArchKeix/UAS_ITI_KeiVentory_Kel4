@@ -1,65 +1,93 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/master_data_repository.dart';
 import '../domain/master_models.dart';
 
 class MasterDataController extends ChangeNotifier {
-  MasterDataController()
-    : products = [
-        const MasterProduct(
-          id: 'PRD-01',
-          name: 'Gelang Manik Daun',
-          category: 'Gelang',
-          price: 25000,
-          minimumStock: 15,
-          recipe: {'BHN-01': 2},
-        ),
-        const MasterProduct(
-          id: 'PRD-02',
-          name: 'Kalung Kayu Ukir',
-          category: 'Kalung',
-          price: 45000,
-          minimumStock: 10,
-        ),
-        const MasterProduct(
-          id: 'PRD-03',
-          name: 'Anting Resin Bunga',
-          category: 'Lainnya',
-          price: 18000,
-          minimumStock: 12,
-        ),
-      ],
-      materials = [
-        const MasterMaterial(
-          id: 'BHN-01',
-          name: 'Manik-manik Kaca',
-          unit: 'pak',
-          openingStock: 2,
-          minimumStock: 5,
-          lastPurchasePrice: 18000,
-        ),
-        const MasterMaterial(
-          id: 'BHN-02',
-          name: 'Benang Nilon',
-          unit: 'meter',
-          openingStock: 0,
-          minimumStock: 4,
-        ),
-        const MasterMaterial(
-          id: 'BHN-03',
-          name: 'Resin Epoksi',
-          unit: 'gram',
-          openingStock: 180,
-          minimumStock: 250,
-          lastPurchasePrice: 12000,
-        ),
-      ];
+  MasterDataController({ApiMasterDataRepository? repository})
+    : _repository =
+          repository ??
+          ApiMasterDataRepository(
+            baseUrl: const String.fromEnvironment('API_BASE_URL'),
+          ) {
+    load();
+  }
+  final ApiMasterDataRepository _repository;
+  final List<MasterProduct> products = [];
+  final List<MasterMaterial> materials = [];
+  bool loading = true;
+  bool saving = false;
+  String? error;
+  bool _disposed = false;
 
-  final List<MasterProduct> products;
-  final List<MasterMaterial> materials;
-  int _nextProduct = 4;
-  int _nextMaterial = 4;
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
-  void saveProduct({
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Kode bisnis yang mudah dibaca pengguna. Nomor tidak memakai jumlah item
+  /// karena data bisa dihapus dan kode lama tidak boleh terpakai ulang.
+  String _nextCode(String prefix, Iterable<String> existingIds) {
+    var next = 0;
+    for (final id in existingIds) {
+      final number = id.startsWith('$prefix-')
+          ? int.tryParse(id.substring(prefix.length + 1))
+          : null;
+      if (number != null && number > next) next = number;
+    }
+    return '$prefix-${(next + 1).toString().padLeft(3, '0')}';
+  }
+
+  Future<void> load() async {
+    loading = true;
+    error = null;
+    _notify();
+    try {
+      final snapshot = await _repository.load();
+      products
+        ..clear()
+        ..addAll(snapshot.products);
+      materials
+        ..clear()
+        ..addAll(snapshot.materials);
+    } on Object catch (e) {
+      error = e is MasterDataException
+          ? e.message
+          : 'Data master tidak dapat dimuat.';
+    }
+    loading = false;
+    _notify();
+  }
+
+  Future<bool> _save(
+    Future<void> Function() action,
+    void Function() apply,
+  ) async {
+    if (saving || loading) return false;
+    saving = true;
+    error = null;
+    _notify();
+    try {
+      await action();
+      apply();
+      return true;
+    } on Object catch (e) {
+      error = e is MasterDataException
+          ? e.message
+          : 'Data master gagal disimpan.';
+      return false;
+    } finally {
+      saving = false;
+      _notify();
+    }
+  }
+
+  Future<bool> saveProduct({
     String? id,
     required String name,
     required String category,
@@ -67,37 +95,33 @@ class MasterDataController extends ChangeNotifier {
     required int minimumStock,
     Map<String, double> recipe = const {},
   }) {
-    final int index = products.indexWhere((item) => item.id == id);
-    if (index >= 0) {
-      products[index] = products[index].copyWith(
-        name: name,
-        category: category,
-        price: price,
-        minimumStock: minimumStock,
-        recipe: recipe,
-      );
-    } else {
-      products.add(
-        MasterProduct(
-          id: 'PRD-${(_nextProduct++).toString().padLeft(2, '0')}',
-          name: name,
-          category: category,
-          price: price,
-          minimumStock: minimumStock,
-          recipe: recipe,
-        ),
-      );
-    }
-    notifyListeners();
+    final index = products.indexWhere((item) => item.id == id);
+    final product = MasterProduct(
+      id: id ?? _nextCode('PRD', products.map((item) => item.id)),
+      name: name,
+      category: category,
+      price: price,
+      minimumStock: minimumStock,
+      recipe: Map.of(recipe),
+    );
+    return _save(() => _repository.saveProduct(product), () {
+      if (index >= 0) {
+        products[index] = product;
+      } else {
+        products.add(product);
+      }
+    });
   }
 
-  void archiveProduct(String id) {
-    final int index = products.indexWhere((item) => item.id == id);
-    if (index >= 0) products[index] = products[index].copyWith(archived: true);
-    notifyListeners();
+  Future<bool> deleteProduct(String id) {
+    if (!products.any((item) => item.id == id)) return Future.value(false);
+    return _save(
+      () => _repository.deleteProduct(id),
+      () => products.removeWhere((item) => item.id == id),
+    );
   }
 
-  void saveMaterial({
+  Future<bool> saveMaterial({
     String? id,
     required String name,
     required String unit,
@@ -105,35 +129,29 @@ class MasterDataController extends ChangeNotifier {
     required double minimumStock,
     required int lastPurchasePrice,
   }) {
-    final int index = materials.indexWhere((item) => item.id == id);
-    if (index >= 0) {
-      materials[index] = materials[index].copyWith(
-        name: name,
-        unit: unit,
-        openingStock: openingStock,
-        minimumStock: minimumStock,
-        lastPurchasePrice: lastPurchasePrice,
-      );
-    } else {
-      materials.add(
-        MasterMaterial(
-          id: 'BHN-${(_nextMaterial++).toString().padLeft(2, '0')}',
-          name: name,
-          unit: unit,
-          openingStock: openingStock,
-          minimumStock: minimumStock,
-          lastPurchasePrice: lastPurchasePrice,
-        ),
-      );
-    }
-    notifyListeners();
+    final index = materials.indexWhere((item) => item.id == id);
+    final material = MasterMaterial(
+      id: id ?? _nextCode('BHN', materials.map((item) => item.id)),
+      name: name,
+      unit: unit,
+      openingStock: index >= 0 ? materials[index].openingStock : openingStock,
+      minimumStock: minimumStock,
+      lastPurchasePrice: lastPurchasePrice,
+    );
+    return _save(() => _repository.saveMaterial(material), () {
+      if (index >= 0) {
+        materials[index] = material;
+      } else {
+        materials.add(material);
+      }
+    });
   }
 
-  void archiveMaterial(String id) {
-    final int index = materials.indexWhere((item) => item.id == id);
-    if (index >= 0) {
-      materials[index] = materials[index].copyWith(archived: true);
-    }
-    notifyListeners();
+  Future<bool> deleteMaterial(String id) {
+    if (!materials.any((item) => item.id == id)) return Future.value(false);
+    return _save(
+      () => _repository.deleteMaterial(id),
+      () => materials.removeWhere((item) => item.id == id),
+    );
   }
 }

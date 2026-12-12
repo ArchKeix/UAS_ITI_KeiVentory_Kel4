@@ -14,6 +14,7 @@ class AuthLocalStorage {
 
   static const String _kSession = 'keikaicraft.auth.session';
   static const String _kUser = 'keikaicraft.auth.user';
+  static const String _kRememberedUsername = 'keikaicraft.auth.remembered_username';
 
   final SharedPreferences? _injected;
   SharedPreferences? _cached;
@@ -21,6 +22,20 @@ class AuthLocalStorage {
   Future<SharedPreferences> _prefs() async {
     if (_injected != null) return _injected;
     return _cached ??= await SharedPreferences.getInstance();
+  }
+
+  static Future<String?> readUsername() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_kRememberedUsername);
+  }
+
+  static Future<void> saveUsername(String? username) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (username == null || username.isEmpty) {
+      await prefs.remove(_kRememberedUsername);
+    } else {
+      await prefs.setString(_kRememberedUsername, username);
+    }
   }
 
   Future<AuthSession?> readSession() async {

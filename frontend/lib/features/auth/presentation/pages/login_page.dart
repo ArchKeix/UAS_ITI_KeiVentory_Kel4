@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../app/auth_scope.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -9,9 +10,8 @@ import '../../../../core/widgets/kk_buttons.dart';
 import '../../../../core/widgets/kk_card.dart';
 import '../../../../core/widgets/kk_logo.dart';
 import '../../application/auth_controller.dart';
-import '../../data/mock_auth_repository.dart';
+import '../../data/auth_local_storage.dart';
 import '../../domain/auth_validators.dart';
-import '../widgets/demo_credentials_card.dart';
 import '../widgets/inline_error.dart';
 
 /// Layar Login — Minimalist & Modern.
@@ -30,6 +30,8 @@ class _LoginPageState extends State<LoginPage> {
   final TextEditingController _username = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final FocusNode _passwordFocus = FocusNode();
+  bool _rememberUsername = true;
+  bool _credentialsLoaded = false;
 
   String? _serverError;
 
@@ -43,6 +45,22 @@ class _LoginPageState extends State<LoginPage> {
 
   AuthController get _auth => AuthScope.read(context);
 
+  @override
+  void initState() {
+    super.initState();
+    _restoreUsername();
+  }
+
+  Future<void> _restoreUsername() async {
+    final username = await AuthLocalStorage.readUsername();
+    if (!mounted) return;
+    setState(() {
+      _username.text = username ?? '';
+      _rememberUsername = username != null;
+      _credentialsLoaded = true;
+    });
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     setState(() => _serverError = null);
@@ -53,18 +71,15 @@ class _LoginPageState extends State<LoginPage> {
     final String password = _password.text;
 
     final bool ok = await _auth.login(username: username, password: password);
+    if (ok) {
+      await AuthLocalStorage.saveUsername(
+        _rememberUsername ? username : null,
+      );
+      TextInput.finishAutofillContext(shouldSave: true);
+    }
     if (!mounted || ok) return;
 
     setState(() => _serverError = _auth.errorMessage);
-  }
-
-  void _fillDemo(String username, String password) {
-    setState(() {
-      _username.text = username;
-      _password.text = password;
-      _serverError = null;
-    });
-    _formKey.currentState?.validate();
   }
 
   void _clearServerError() {
@@ -117,15 +132,34 @@ class _LoginPageState extends State<LoginPage> {
                       controller: _username,
                       hint: 'contoh: keikaicraft',
                       prefixIcon: Icons.person_outline_rounded,
-                      enabled: !isLoading,
-                      autofocus: true,
+                      enabled: !isLoading && _credentialsLoaded,
+                      autofocus: false,
                       textInputAction: TextInputAction.next,
                       autofillHints: const [AutofillHints.username],
                       validator: AuthValidators.username,
                       onChanged: (_) => _clearServerError(),
                       onSubmitted: (_) => _passwordFocus.requestFocus(),
                     ),
-                    const SizedBox(height: AppSpacing.md + 2),
+                    Row(
+                      children: [
+                        Checkbox(
+                          value: _rememberUsername,
+                          onChanged: isLoading
+                              ? null
+                              : (value) async {
+                                  final remember = value ?? false;
+                                  setState(() => _rememberUsername = remember);
+                                  if (!remember) {
+                                    await AuthLocalStorage.saveUsername(null);
+                                  }
+                                },
+                        ),
+                        const Expanded(
+                          child: Text('Ingat username di perangkat ini'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
                     AppTextField(
                       label: 'Password',
                       controller: _password,
@@ -151,12 +185,6 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          DemoCredentialsCard(
-            username: MockAuthRepository.demoUsername,
-            password: MockAuthRepository.demoPassword,
-            onFill: isLoading ? null : _fillDemo,
           ),
           const SizedBox(height: AppSpacing.xl),
           Row(

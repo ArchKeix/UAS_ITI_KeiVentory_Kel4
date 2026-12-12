@@ -31,7 +31,10 @@ class KkCard extends StatelessWidget {
         border: Border.all(color: AppColors.hairline),
         boxShadow: showShadow ? AppColors.softShadow : null,
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
   }
 }
