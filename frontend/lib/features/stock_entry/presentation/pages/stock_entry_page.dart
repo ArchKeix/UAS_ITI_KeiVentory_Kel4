@@ -5,8 +5,8 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/kk_card.dart';
 import '../../../../core/widgets/kk_section_header.dart';
-import '../../../inventory/presentation/inventory_scope.dart';
 import '../../application/stock_entry_controller.dart';
+import '../../data/stock_entry_repository.dart';
 import '../../domain/stock_entry_record.dart';
 
 class StockEntryPage extends StatefulWidget {
@@ -17,34 +17,35 @@ class StockEntryPage extends StatefulWidget {
 }
 
 class _StockEntryPageState extends State<StockEntryPage> {
-  StockEntryController? _controller;
+  late final StockEntryController _controller = StockEntryController(
+    repository: StockEntryRepository(
+      baseUrl: const String.fromEnvironment('API_BASE_URL'),
+    ),
+  )..load();
   StockEntryAction _action = StockEntryAction.bahanMasuk;
   String? _itemId;
   final TextEditingController _quantity = TextEditingController(text: '1');
   final TextEditingController _reason = TextEditingController();
+  final TextEditingController _salePrice = TextEditingController();
+  final TextEditingController _saleChannel = TextEditingController();
   DateTime _date = DateTime.now();
 
   @override
   void dispose() {
-    _controller?.dispose();
+    _controller.dispose();
     _quantity.dispose();
     _reason.dispose();
+    _salePrice.dispose();
+    _saleChannel.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = InventoryScope.watch(context).snapshot;
-    if (snapshot == null) {
-      return const Center(
-        child: CircularProgressIndicator(color: AppColors.teal),
-      );
-    }
-    _controller ??= StockEntryController(snapshot);
     return AnimatedBuilder(
-      animation: _controller!,
+      animation: _controller,
       builder: (context, _) {
-        final StockEntryController controller = _controller!;
+        final StockEntryController controller = _controller;
         final List<StockEntryItem> choices = controller.items
             .where(_matchesAction)
             .toList();
@@ -73,9 +74,31 @@ class _StockEntryPageState extends State<StockEntryPage> {
                         subtitle: 'Catat setiap perubahan agar riwayat inventaris tetap akurat.',
                       ),
                       const SizedBox(height: AppSpacing.lg),
-                      _formCard(choices, selected, controller),
-                      const SizedBox(height: AppSpacing.lg),
-                      _historyCard(controller),
+                      if (controller.isLoading)
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: CircularProgressIndicator(),
+                          ),
+                        )
+                      else if (controller.error != null &&
+                          controller.items.isEmpty)
+                        KkCard(
+                          child: Column(
+                            children: [
+                              Text(controller.error!),
+                              TextButton(
+                                onPressed: controller.load,
+                                child: const Text('Coba lagi'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        _formCard(choices, selected, controller),
+                        const SizedBox(height: AppSpacing.lg),
+                        _historyCard(controller),
+                      ],
                     ],
                   ),
                 ),
@@ -125,25 +148,33 @@ class _StockEntryPageState extends State<StockEntryPage> {
           }),
         ),
         const SizedBox(height: AppSpacing.sm),
-        DropdownButtonFormField<String>(
-          key: ValueKey<String>(
-            'item-${_action.name}-${choices.map((item) => item.id).join()}',
-          ),
-          initialValue: selected?.id,
-          decoration: const InputDecoration(labelText: 'Produk atau bahan'),
-          items: choices
-              .map(
-                (item) => DropdownMenuItem(
-                  value: item.id,
-                  child: Text(
-                    '${item.name} · ${item.stock} ${item.unit}',
-                    overflow: TextOverflow.ellipsis,
+        if (choices.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'Tidak ada item untuk jenis transaksi ini. Tambahkan di Data Master.',
+            ),
+          )
+        else
+          DropdownButtonFormField<String>(
+            key: ValueKey<String>(
+              'item-${_action.name}-${choices.map((item) => item.id).join()}',
+            ),
+            initialValue: selected?.id,
+            decoration: const InputDecoration(labelText: 'Produk atau bahan'),
+            items: choices
+                .map(
+                  (item) => DropdownMenuItem(
+                    value: item.id,
+                    child: Text(
+                      '${item.name} · ${item.stock} ${item.unit}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-              )
-              .toList(),
-          onChanged: (value) => setState(() => _itemId = value),
-        ),
+                )
+                .toList(),
+            onChanged: (value) => setState(() => _itemId = value),
+          ),
         const SizedBox(height: AppSpacing.sm),
         if (selected != null)
           _QuickQuantity(quantity: _quantity, unit: selected.unit),
@@ -158,6 +189,19 @@ class _StockEntryPageState extends State<StockEntryPage> {
             alignLabelWithHint: true,
           ),
         ),
+        if (_action == StockEntryAction.penjualan) ...[
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _salePrice,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Harga satuan (Rp)'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _saleChannel,
+            decoration: const InputDecoration(labelText: 'Saluran penjualan'),
+          ),
+        ],
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           onPressed: _pickDate,
@@ -168,7 +212,7 @@ class _StockEntryPageState extends State<StockEntryPage> {
         ),
         const SizedBox(height: AppSpacing.md),
         FilledButton.icon(
-          onPressed: selected == null
+          onPressed: selected == null || controller.saving
               ? null
               : () => _save(controller, selected),
           icon: const Icon(Icons.save_outlined),
@@ -178,7 +222,7 @@ class _StockEntryPageState extends State<StockEntryPage> {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: () => _repeat(controller),
+              onPressed: controller.saving ? null : () => _repeat(controller),
               icon: const Icon(Icons.replay_rounded, size: 17),
               label: const Text('Ulangi catatan terakhir'),
             ),
@@ -197,32 +241,46 @@ class _StockEntryPageState extends State<StockEntryPage> {
     if (picked != null && mounted) setState(() => _date = picked);
   }
 
-  void _save(StockEntryController controller, StockEntryItem item) {
+  Future<void> _save(
+    StockEntryController controller,
+    StockEntryItem item,
+  ) async {
     final double? amount = double.tryParse(_quantity.text.replaceAll(',', '.'));
     if (_reason.text.trim().isEmpty) {
       _message('Alasan perubahan stok wajib diisi.');
       return;
     }
-    if (amount == null || amount <= 0) {
-      _message('Masukkan jumlah yang lebih besar dari nol.');
+    if (amount == null ||
+        !amount.isFinite ||
+        amount < 0 ||
+        (amount == 0 && _action != StockEntryAction.stockOpname)) {
+      _message(
+        _action == StockEntryAction.stockOpname
+            ? 'Stok hasil opname tidak boleh negatif.'
+            : 'Masukkan jumlah yang lebih besar dari nol.',
+      );
       return;
     }
-    if (_action == StockEntryAction.stockOpname && amount < 0) {
-      _message('Stok hasil opname tidak boleh negatif.');
-      return;
-    }
-    final bool saved = controller.record(
+    final bool saved = await controller.record(
       itemId: item.id,
       action: _action,
       quantity: amount,
       reason: _reason.text,
       date: _date,
+      salePrice: _action == StockEntryAction.penjualan
+          ? int.tryParse(_salePrice.text)
+          : null,
+      saleChannel: _action == StockEntryAction.penjualan
+          ? _saleChannel.text
+          : null,
     );
+    if (!mounted) return;
     if (!saved) {
       _message(
-        _action == StockEntryAction.stockOpname
-            ? 'Gagal menyimpan stock opname.'
-            : 'Stok tidak cukup untuk transaksi ini.',
+        controller.error ??
+            (_action == StockEntryAction.stockOpname
+                ? 'Gagal menyimpan stock opname.'
+                : 'Stok tidak cukup untuk transaksi ini.'),
       );
       return;
     }
@@ -231,16 +289,18 @@ class _StockEntryPageState extends State<StockEntryPage> {
     _message('Transaksi berhasil dicatat.');
   }
 
-  void _repeat(StockEntryController controller) {
+  Future<void> _repeat(StockEntryController controller) async {
     final StockEntryRecord? previous = controller.lastRecord;
     if (previous == null) return;
     final String reason = _reason.text.trim().isEmpty
         ? previous.reason
         : _reason.text.trim();
-    final bool saved = controller.repeatLast(reason: reason, date: _date);
+    final bool saved = await controller.repeatLast(reason: reason, date: _date);
+    if (!mounted) return;
     if (!saved) {
       _message(
-        'Catatan terakhir tidak dapat diulang. Periksa stok dan alasan.',
+        controller.error ??
+            'Catatan terakhir tidak dapat diulang. Periksa stok dan alasan.',
       );
       return;
     }
@@ -348,7 +408,7 @@ class _HistoryTile extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
       trailing: Text(
-        '${positive ? '+' : '-'}${record.quantity} ${record.unit}',
+        '${positive ? '+' : '-'}${record.action == StockEntryAction.stockOpname ? (record.stockAfter - record.stockBefore).abs() : record.quantity} ${record.unit}',
         style: TextStyle(fontWeight: FontWeight.w800, color: color),
       ),
     );

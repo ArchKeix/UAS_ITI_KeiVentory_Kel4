@@ -15,6 +15,7 @@ extension StockEntryActionLabel on StockEntryAction {
 class StockEntryRecord {
   const StockEntryRecord({
     required this.id,
+    required this.itemId,
     required this.action,
     required this.item,
     required this.itemType,
@@ -24,9 +25,12 @@ class StockEntryRecord {
     required this.unit,
     required this.reason,
     required this.date,
+    this.salePrice,
+    this.saleChannel,
   });
 
   final String id;
+  final String itemId;
   final StockEntryAction action;
   final String item;
   final String itemType;
@@ -36,6 +40,8 @@ class StockEntryRecord {
   final String unit;
   final String reason;
   final DateTime date;
+  final int? salePrice;
+  final String? saleChannel;
 }
 
 @immutable
