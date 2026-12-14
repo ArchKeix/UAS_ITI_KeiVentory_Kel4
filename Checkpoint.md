@@ -1,6 +1,13 @@
 # Checkpoint Proyek Keikaicraft Inventory
 
-## Status terbaru sebelum penggabungan ke main lokal
+## Pemeriksaan setelah push main
+
+- Commit `66df2eb` sudah di-fast-forward ke `main` dan dipush ke `origin/main`. Seluruh branch remote yang diperiksa sebelumnya sudah tergabung; ini tidak berarti semua fitur selesai.
+- Audit 7.4: FR-30 batch/status, FR-31 penyelesaian batch dan stok, FR-32 pesanan custom, FR-33 kecukupan bahan masih prototipe lokal di `ProductionOrdersController`, memakai `DashboardDummyData` dan resep hardcoded. Tidak ada API tulis produksi/pesanan yang terhubung atau transaksi stok persisten. Penyelesaian batch dapat diterapkan ulang; jangan gunakan untuk stok nyata.
+- Setelah merge: `flutter analyze` bersih; full `flutter test` 76 lulus dan 8 gagal (5 auth, 1 shell monitoring, 2 dashboard). `cargo test --locked` paralel sempat keluar `STATUS_ACCESS_VIOLATION` tanpa hasil lengkap; uji ulang `cargo test --locked -- --test-threads=1` menghasilkan 10 lulus dan satu tes Turso diabaikan. Penyebab crash paralel belum diketahui.
+- Pemeriksaan fitur berdasarkan kode dan tes, bukan pengujian manual end-to-end setiap layar: 7.1 login tersedia tetapi tes UI gagal; 7.2 master API persisten; 7.3 stok/penjualan API terintegrasi dengan uji terbatas; 7.4 lokal/dummy; 7.5 dashboard dummy; 7.6 monitoring dummy; 7.7 UI notifikasi dummy dan FCM/scheduler belum ada; 7.8 UI laporan lokal, ekspor dan HPP akurat belum ada. Foto opsional belum dibuat, arsip di luar cakupan. Endpoint backend tidak otomatis berarti UI terhubung.
+
+## Status sebelum penggabungan ke main lokal
 
 - Perubahan stok, penjualan dan laporan pada working tree disiapkan untuk commit dan fast-forward ke `main` lokal; perubahan ini belum dipush ke remote. Bagian-bagian sebelumnya di bawah merupakan riwayat pada waktu pemeriksaan dan dapat memuat status yang sudah lewat.
 - Pengujian terakhir: backend 10 lulus, satu tes Turso eksplisit dilewati dalam suite default; `flutter analyze` bersih dan 16 tes Flutter stok/Data Master lulus. Uji Turso eksplisit sebelumnya lulus, termasuk penjualan dan pembersihan data uji. Full Flutter sebelumnya 8 gagal dan belum dijalankan ulang dalam pemeriksaan ini.
