@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_colors.dart';
@@ -15,6 +17,9 @@ import '../features/reports/presentation/pages/reports_page.dart';
 import '../features/master_data/presentation/pages/master_data_page.dart';
 import '../features/stock_entry/presentation/pages/stock_entry_page.dart';
 import '../features/production_orders/presentation/pages/production_orders_page.dart';
+import 'home_router.dart';
+
+export 'home_router.dart' show HomeDestination;
 
 /// Shell halaman yang diakses setelah login.
 ///
@@ -36,11 +41,13 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final InventoryController _inventory =
       widget.inventoryController ??
       InventoryController(repository: defaultInventoryRepository());
 
+  /// Halaman aktif, dipulihkan dari URL agar tetap sama setelah halaman dimuat
+  /// ulang (dan bisa dibagikan sebagai tautan).
   late HomeDestination _destination = widget.initialDestination;
 
   /// Dinaikkan setiap data berpeluang berubah, agar Beranda memuat ulang.
@@ -49,6 +56,8 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncUrl(_destination));
     if (_inventory.status == InventoryStatus.loading) {
       _inventory.load();
     }
@@ -56,10 +65,61 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     // Controller yang diinjeksi dimiliki pemanggil (pengujian); hanya dispose
     // controller yang dibuat di sini.
     if (widget.inventoryController == null) _inventory.dispose();
     super.dispose();
+  }
+
+  /// Tombol kembali peramban memindahkan halaman lewat URL, bukan lewat menu.
+  @override
+  Future<bool> didPopRoute() async {
+    final HomeDestination target = HomeDestination.fromLocation(
+      Uri.base,
+      fallback: _destination,
+    );
+    if (target == _destination) return false;
+    _applyRoute(target);
+    return true;
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(
+    RouteInformation routeInformation,
+  ) async {
+    final HomeDestination target = HomeDestination.fromLocation(
+      routeInformation.uri,
+      fallback: _destination,
+    );
+    if (target == _destination) return true;
+    _applyRoute(target);
+    return true;
+  }
+
+  /// Menyelaraskan URL dengan halaman yang baru dibuka.
+  void _applyRoute(HomeDestination destination) {
+    if (!mounted) return;
+    final HomeDestination current = _destination;
+    final bool stale =
+        current == HomeDestination.stockEntry ||
+        current == HomeDestination.productionOrders ||
+        current == HomeDestination.masterData;
+    setState(() {
+      _destination = destination;
+      if (stale) _refreshToken++;
+    });
+    if (stale) _inventory.load();
+  }
+
+  /// Menulis halaman aktif ke URL tanpa memuat ulang aplikasi.
+  void _syncUrl(HomeDestination destination) {
+    if (!kIsWeb) return;
+    final Uri uri = destination.uri;
+    if (Uri.base.path == uri.path && '/${Uri.base.fragment}' == uri.path) {
+      return;
+    }
+    SystemNavigator.routeInformationUpdated(uri: uri, replace: true);
   }
 
   Future<void> _dataChanged() async {
@@ -70,16 +130,8 @@ class _HomeShellState extends State<HomeShell> {
 
   void _select(HomeDestination destination) {
     if (destination == _destination) return;
-    // Layar pencatatan/produksi/Data Master mengubah data di backend, jadi
-    // Beranda dan Monitoring dimuat ulang saat berpindah dari sana.
-    final bool stale = _destination == HomeDestination.stockEntry ||
-        _destination == HomeDestination.productionOrders ||
-        _destination == HomeDestination.masterData;
-    setState(() {
-      _destination = destination;
-      if (stale) _refreshToken++;
-    });
-    if (stale) _inventory.load();
+    _applyRoute(destination);
+    _syncUrl(destination);
   }
 
   @override
@@ -148,39 +200,6 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
-}
-
-/// Tujuan navigasi utama.
-enum HomeDestination {
-  beranda(
-    'Beranda',
-    Icons.space_dashboard_outlined,
-    Icons.space_dashboard_rounded,
-  ),
-  monitoring(
-    'Monitoring',
-    Icons.monitor_heart_outlined,
-    Icons.monitor_heart_rounded,
-  ),
-  notifications(
-    'Notifikasi',
-    Icons.notifications_none_rounded,
-    Icons.notifications_rounded,
-  ),
-  reports('Laporan', Icons.assessment_outlined, Icons.assessment_rounded),
-  masterData('Data Master', Icons.dataset_outlined, Icons.dataset_rounded),
-  stockEntry('Catat Stok', Icons.add_box_outlined, Icons.add_box_rounded),
-  productionOrders(
-    'Produksi & Pesanan',
-    Icons.precision_manufacturing_outlined,
-    Icons.precision_manufacturing_rounded,
-  );
-
-  const HomeDestination(this.label, this.icon, this.activeIcon);
-
-  final String label;
-  final IconData icon;
-  final IconData activeIcon;
 }
 
 class _SideNav extends StatelessWidget {

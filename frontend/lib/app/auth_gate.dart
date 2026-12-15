@@ -14,7 +14,13 @@ import 'widgets/splash_page.dart';
 /// - tanpa sesi → Login
 /// - sesi aktif → [HomeShell] (Beranda + Monitoring)
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+  const AuthGate({
+    super.key,
+    this.initialDestination = HomeDestination.beranda,
+  });
+
+  /// Halaman yang dibuka setelah sesi aktif (dari URL saat aplikasi dimulai).
+  final HomeDestination initialDestination;
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +36,9 @@ class AuthGate extends StatelessWidget {
     return switch (auth.status) {
       AuthStatus.initial => const SplashPage(),
       AuthStatus.unauthenticated => const LoginPage(),
-      AuthStatus.authenticated => const HomeShell(),
+      AuthStatus.authenticated => HomeShell(
+        initialDestination: initialDestination,
+      ),
     };
   }
 }

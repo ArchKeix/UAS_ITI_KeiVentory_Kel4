@@ -67,14 +67,21 @@ class _ReportsPageState extends State<ReportsPage> {
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
           final bool wide = constraints.maxWidth >= 760;
+          // Lebar konten dihitung dari batas layar agar tata letak tidak
+          // menyempit ketika induknya memberi batasan lebar yang longgar.
+          final double padding = wide ? 32 : 16;
+          final double available = constraints.maxWidth - padding * 2;
+          final double contentWidth = available.isFinite && available > 0
+              ? (available > 1160 ? 1160 : available)
+              : double.infinity;
           return SingleChildScrollView(
             padding: EdgeInsets.symmetric(
-              horizontal: wide ? 32 : 16,
+              horizontal: padding,
               vertical: wide ? 28 : 20,
             ),
             child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1160),
+              child: SizedBox(
+                width: contentWidth,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -89,10 +96,7 @@ class _ReportsPageState extends State<ReportsPage> {
                             IconButton(
                               tooltip: 'Muat ulang laporan',
                               onPressed: controller.load,
-                              icon: const Icon(
-                                Icons.refresh_rounded,
-                                size: 20,
-                              ),
+                              icon: const Icon(Icons.refresh_rounded, size: 20),
                               color: AppColors.teal,
                             ),
                           OutlinedButton.icon(
@@ -204,7 +208,9 @@ class _ReportsPageState extends State<ReportsPage> {
             ListTile(
               leading: const Icon(Icons.picture_as_pdf_outlined),
               title: const Text('PDF'),
-              subtitle: const Text('Ringkasan dan seluruh tabel dalam satu berkas'),
+              subtitle: const Text(
+                'Ringkasan dan seluruh tabel dalam satu berkas',
+              ),
               onTap: () => Navigator.of(sheetContext).pop('pdf'),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -237,9 +243,7 @@ class _ReportsPageState extends State<ReportsPage> {
       );
     } on Object catch (error) {
       if (!mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text('Ekspor gagal: $error')),
-      );
+      messenger.showSnackBar(SnackBar(content: Text('Ekspor gagal: $error')));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -736,8 +740,7 @@ class _ProductionReport extends StatelessWidget {
                 dense: true,
               ),
               const SizedBox(height: AppSpacing.sm),
-              for (final ProductionReportRow row
-                  in controller.productionRows)
+              for (final ProductionReportRow row in controller.productionRows)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(row.productName),

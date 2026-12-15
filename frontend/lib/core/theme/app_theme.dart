@@ -64,7 +64,7 @@ abstract final class AppTheme {
           disabledBackgroundColor: AppColors.forest.withValues(alpha: 0.12),
           disabledForegroundColor: AppColors.forest.withValues(alpha: 0.4),
           elevation: 0,
-          minimumSize: const Size.fromHeight(52),
+          minimumSize: const Size(0, 52),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           textStyle: textTheme.labelLarge,
           shape: RoundedRectangleBorder(
@@ -76,7 +76,7 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.forest,
-          minimumSize: const Size.fromHeight(AppSizes.minTouchTarget),
+          minimumSize: const Size(0, AppSizes.minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           textStyle: textTheme.labelLarge,
           side: BorderSide(color: AppColors.border),
@@ -142,10 +142,7 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppRadius.card),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: AppColors.hairline,
-        thickness: 1,
-      ),
+      dividerTheme: DividerThemeData(color: AppColors.hairline, thickness: 1),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: AppColors.forest,
       ),

@@ -4,6 +4,7 @@ import '../core/theme/app_theme.dart';
 import '../core/widgets/feedback.dart';
 import '../features/auth/application/auth_controller.dart';
 import 'auth_gate.dart';
+import 'home_router.dart';
 import 'auth_scope.dart';
 
 /// Akar aplikasi Keikaicraft Inventory.
@@ -11,10 +12,14 @@ class KeikaicraftApp extends StatefulWidget {
   const KeikaicraftApp({
     super.key,
     required this.controller,
+    this.initialDestination = HomeDestination.beranda,
     this.minimumSplash = const Duration(milliseconds: 600),
   });
 
   final AuthController controller;
+
+  /// Halaman yang dibuka setelah login, dibaca dari URL saat aplikasi dimulai.
+  final HomeDestination initialDestination;
 
   /// Durasi minimum splash agar tidak berkedip saat restore sesi cepat.
   final Duration minimumSplash;
@@ -46,7 +51,9 @@ class _KeikaicraftAppState extends State<KeikaicraftApp> {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light,
         scrollBehavior: const _NoOverscrollBehavior(),
-        home: const _WelcomeOnLogin(child: AuthGate()),
+        home: _WelcomeOnLogin(
+          child: AuthGate(initialDestination: widget.initialDestination),
+        ),
       ),
     );
   }
