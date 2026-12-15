@@ -167,7 +167,7 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
                       'Pesanan terkait ${batch.orderId}',
-                      style: const TextStyle(color: AppColors.teal),
+                      style: const TextStyle(color: AppColors.tealText),
                     ),
                   ),
                 const SizedBox(height: 8),

@@ -128,6 +128,61 @@ class StockEntryController extends ChangeNotifier {
     }
   }
 
+  /// Menyimpan perubahan satu catatan. Catatan lama hanya diganti bila server
+  /// berhasil menyimpan versi barunya (satu transaksi), jadi tidak ada data
+  /// yang hilang saat penyimpanan gagal.
+  Future<bool> update({
+    required String id,
+    required String itemId,
+    required StockEntryAction action,
+    required double quantity,
+    required String reason,
+    required DateTime date,
+    int? salePrice,
+    String? saleChannel,
+  }) async {
+    if (saving) return false;
+    final item = items.where((item) => item.id == itemId).firstOrNull;
+    if (item == null ||
+        !quantity.isFinite ||
+        quantity < 0 ||
+        (quantity == 0 && action != StockEntryAction.stockOpname) ||
+        reason.trim().isEmpty) {
+      return false;
+    }
+    if (item.type == 'Produk' && quantity != quantity.truncateToDouble()) {
+      error = 'Jumlah produk harus berupa bilangan bulat.';
+      _notify();
+      return false;
+    }
+    saving = true;
+    error = null;
+    _notify();
+    try {
+      await _repository.updateMovement(
+        id: id,
+        item: item,
+        action: action,
+        quantity: quantity,
+        reason: reason,
+        date: date,
+        salePrice: action == StockEntryAction.penjualan
+            ? (salePrice ?? item.price)
+            : null,
+        saleChannel: saleChannel ?? 'Tidak dicatat',
+      );
+      await load();
+      return true;
+    } on Object catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+      _notify();
+      return false;
+    } finally {
+      saving = false;
+      _notify();
+    }
+  }
+
   Future<bool> repeatLast({
     required String reason,
     required DateTime date,

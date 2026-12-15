@@ -81,7 +81,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/master-data/products/:id", delete(delete_product))
         .route("/api/master-data/materials/:id", delete(delete_material))
         .route("/api/stock-movements", get(list_movements).post(create_movement))
-        .route("/api/stock-movements/:id", delete(delete_movement))
+        .route("/api/stock-movements/:id", delete(delete_movement).put(update_movement))
 }
 async fn delete_movement(
     State(state): State<AppState>,
@@ -293,28 +293,29 @@ async fn list_movements(State(state): State<AppState>, headers: HeaderMap) -> Ap
     }
     Ok(Json(result))
 }
-async fn create_movement(State(state): State<AppState>, headers: HeaderMap, Json(input): Json<NewMovement>) -> ApiResult<Json<Movement>> {
-    let (claims, _, _) = authorized_user(&state, &headers).await?;
+fn validate_movement(input: &NewMovement) -> ApiResult<()> {
     if !valid_id(&input.item_id) || !input.quantity.is_finite() || input.quantity < 0.0 || (input.quantity == 0.0 && input.action != "stockOpname") || (input.item_type == "Produk" && input.quantity.fract() != 0.0) || input.reason.trim().is_empty() || input.reason.len() > 1000 || chrono::DateTime::parse_from_rfc3339(&input.occurred_at).is_err() { return Err(bad_request()); }
     let product = input.item_type == "Produk";
     if (!product && input.item_type != "Bahan Baku") || !["bahanMasuk","bahanKeluar","penjualan","stockOpname"].contains(&input.action.as_str()) || (product && input.action != "penjualan" && input.action != "stockOpname") || (!product && input.action == "penjualan") { return Err(bad_request()); }
     if input.action == "penjualan" {
         if input.sale_price.is_none_or(|p| p < 0) || input.sale_channel.as_ref().is_some_and(|c| c.len() > 200) { return Err(bad_request()); }
     } else if input.sale_price.is_some() || input.sale_channel.is_some() { return Err(bad_request()); }
-    let conn = connection(&state).await?;
-    let tx = conn.transaction_with_behavior(libsql::TransactionBehavior::Immediate).await.map_err(|_| db_error())?;
-    let conn = &*tx;
-    let (table, baseline): (&str, f64) = if product {
+    Ok(())
+}
+
+/// Menyisipkan satu pergerakan stok pada koneksi/transaksi pemanggil.
+async fn insert_movement(conn: &libsql::Connection, user_id: &str, input: &NewMovement) -> ApiResult<Movement> {
+    let product = input.item_type == "Produk";
+    let baseline: f64 = if product {
         let mut rows = conn.query("SELECT minimum_stock FROM master_products WHERE id=?1", [input.item_id.as_str()]).await.map_err(|_|db_error())?;
         if rows.next().await.map_err(|_|db_error())?.is_none() { return Err(bad_request()); }
-        ("master_products", 0.0)
+        0.0
     } else {
         let mut rows = conn.query("SELECT opening_stock FROM master_materials WHERE id=?1", [input.item_id.as_str()]).await.map_err(|_|db_error())?;
         let row = rows.next().await.map_err(|_|db_error())?.ok_or_else(bad_request)?;
-        ("master_materials", row.get(0).map_err(|_|db_error())?)
+        row.get(0).map_err(|_|db_error())?
     };
     let sql = "SELECT CAST(COALESCE(SUM(quantity),0) AS REAL) FROM stock_movements WHERE (?2='Produk' AND item_type='product' AND master_product_id=?1) OR (?2='Bahan Baku' AND item_type='material' AND master_material_id=?1)";
-    let _ = table;
     let mut rows = conn.query(sql, (input.item_id.as_str(), input.item_type.as_str())).await.map_err(|_|db_error())?;
     let row = rows.next().await.map_err(|_|db_error())?.ok_or_else(db_error)?;
     let before = baseline + row.get::<f64>(0).map_err(|_|db_error())?;
@@ -324,13 +325,42 @@ async fn create_movement(State(state): State<AppState>, headers: HeaderMap, Json
     let id = format!("TRX-{}", uuid_simple());
     let kind = if product { "product" } else { "material" };
     let movement_type = match input.action.as_str() { "bahanMasuk" => "in", "bahanKeluar" => "out", "penjualan" => "sale", _ => "adjustment" };
-    conn.execute("INSERT INTO stock_movements(item_id,item_type,movement_type,quantity,note,occurred_at,created_at,master_product_id,master_material_id,entry_id,action,entry_quantity,stock_before,stock_after,user_id,sale_price,sale_channel) VALUES(0,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)", params![kind, movement_type, after-before, input.reason.trim(), input.occurred_at.as_str(), chrono::Utc::now().to_rfc3339(), if product { Some(input.item_id.as_str()) } else { None }, if product { None } else { Some(input.item_id.as_str()) }, id.as_str(), input.action.as_str(), input.quantity, before, after, claims.sub.as_str(), input.sale_price, input.sale_channel.as_deref().map(str::trim)]).await.map_err(|_|db_error())?;
+    conn.execute("INSERT INTO stock_movements(item_id,item_type,movement_type,quantity,note,occurred_at,created_at,master_product_id,master_material_id,entry_id,action,entry_quantity,stock_before,stock_after,user_id,sale_price,sale_channel) VALUES(0,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)", params![kind, movement_type, after-before, input.reason.trim(), input.occurred_at.as_str(), chrono::Utc::now().to_rfc3339(), if product { Some(input.item_id.as_str()) } else { None }, if product { None } else { Some(input.item_id.as_str()) }, id.as_str(), input.action.as_str(), input.quantity, before, after, user_id, input.sale_price, input.sale_channel.as_deref().map(str::trim)]).await.map_err(|_|db_error())?;
     if input.action == "penjualan" {
         if input.quantity > i64::MAX as f64 || input.quantity as i64 <= 0 { return Err(bad_request()); }
         conn.execute("INSERT INTO master_sales(entry_id,master_product_id,quantity,unit_price,channel,sold_at,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![id.as_str(), input.item_id.as_str(), input.quantity as i64, input.sale_price.unwrap(), input.sale_channel.as_deref().unwrap_or("Tidak dicatat").trim(), input.occurred_at.as_str(), chrono::Utc::now().to_rfc3339()]).await.map_err(|_| db_error())?;
     }
+    Ok(Movement { id, item_id: input.item_id.clone(), item_type: input.item_type.clone(), action: input.action.clone(), quantity: input.quantity, stock_before: before, stock_after: after, reason: input.reason.trim().into(), occurred_at: input.occurred_at.clone(), sale_price: input.sale_price, sale_channel: input.sale_channel.clone() })
+}
+
+async fn create_movement(State(state): State<AppState>, headers: HeaderMap, Json(input): Json<NewMovement>) -> ApiResult<Json<Movement>> {
+    let (claims, _, _) = authorized_user(&state, &headers).await?;
+    validate_movement(&input)?;
+    let conn = connection(&state).await?;
+    let tx = conn.transaction_with_behavior(libsql::TransactionBehavior::Immediate).await.map_err(|_| db_error())?;
+    let movement = insert_movement(&tx, claims.sub.as_str(), &input).await?;
     tx.commit().await.map_err(|_| db_error())?;
-    Ok(Json(Movement { id, item_id:input.item_id, item_type:input.item_type, action:input.action, quantity:input.quantity, stock_before:before, stock_after:after, reason:input.reason.trim().into(), occurred_at:input.occurred_at, sale_price:input.sale_price, sale_channel:input.sale_channel }))
+    Ok(Json(movement))
+}
+
+/// Mengubah satu transaksi tanpa menghapus catatan aslinya lebih dulu: penghapusan
+/// dan penyisipan ulang terjadi dalam satu transaksi, jadi kegagalan apa pun
+/// (mis. stok tidak cukup) meninggalkan catatan lama utuh.
+async fn update_movement(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>, Json(input): Json<NewMovement>) -> ApiResult<Json<Movement>> {
+    let (claims, _, _) = authorized_user(&state, &headers).await?;
+    if !valid_id(&id) { return Err(bad_request()); }
+    validate_movement(&input)?;
+    let conn = connection(&state).await?;
+    let tx = conn.transaction_with_behavior(libsql::TransactionBehavior::Immediate).await.map_err(|_| db_error())?;
+    let mut rows = tx.query("SELECT entry_id FROM stock_movements WHERE entry_id=?1", [id.as_str()]).await.map_err(|_| db_error())?;
+    let exists = rows.next().await.map_err(|_| db_error())?.is_some();
+    drop(rows);
+    if !exists { return Err(ApiError(StatusCode::NOT_FOUND, "Transaksi tidak ditemukan.")); }
+    tx.execute("DELETE FROM master_sales WHERE entry_id=?1", [id.as_str()]).await.map_err(|_| db_error())?;
+    tx.execute("DELETE FROM stock_movements WHERE entry_id=?1", [id.as_str()]).await.map_err(|_| db_error())?;
+    let movement = insert_movement(&tx, claims.sub.as_str(), &input).await?;
+    tx.commit().await.map_err(|_| db_error())?;
+    Ok(Json(movement))
 }
 fn uuid_simple() -> String { format!("{:016x}", rand::random::<u64>()) }
 

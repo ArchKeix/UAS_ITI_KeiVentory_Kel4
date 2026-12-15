@@ -87,7 +87,7 @@ abstract final class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AppColors.teal,
+          foregroundColor: AppColors.tealText,
           textStyle: textTheme.labelLarge,
           minimumSize: const Size(0, 40),
           shape: RoundedRectangleBorder(

@@ -125,6 +125,48 @@ class StockEntryRepository {
     await _request('/api/stock-movements/$id', method: 'DELETE');
   }
 
+  /// Mengubah catatan yang sudah ada di server tanpa menghapusnya lebih dulu.
+  Future<StockEntryRecord> updateMovement({
+    required String id,
+    required StockEntryItem item,
+    required StockEntryAction action,
+    required double quantity,
+    required String reason,
+    required DateTime date,
+    int? salePrice,
+    String? saleChannel,
+  }) async {
+    final raw = await _request(
+      '/api/stock-movements/$id',
+      method: 'PUT',
+      body: {
+        'item_id': item.id,
+        'item_type': item.type,
+        'action': action.name,
+        'quantity': quantity,
+        'reason': reason.trim(),
+        'occurred_at': date.toUtc().toIso8601String(),
+        'sale_price': salePrice,
+        'sale_channel': saleChannel ?? 'Tidak dicatat',
+      },
+    ) as Map<String, dynamic>;
+    return StockEntryRecord(
+      id: raw['id'] as String,
+      itemId: item.id,
+      salePrice: raw['sale_price'] as int?,
+      saleChannel: raw['sale_channel'] as String?,
+      action: action,
+      item: item.name,
+      itemType: item.type,
+      quantity: quantity,
+      stockBefore: (raw['stock_before'] as num).toDouble(),
+      stockAfter: (raw['stock_after'] as num).toDouble(),
+      unit: item.unit,
+      reason: reason.trim(),
+      date: DateTime.parse(raw['occurred_at'] as String),
+    );
+  }
+
   Future<StockEntryRecord> record({
     required StockEntryItem item,
     required StockEntryAction action,

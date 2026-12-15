@@ -16,7 +16,13 @@ abstract final class AppColors {
   static const Color sage = Color(0xFFEAF3E7);
 
   /// Teal Green — warna sekunder: ikon, tautan, elemen pendukung.
+  ///
+  /// Sebagai ikon (non-teks) rasio 3.4:1 sudah memenuhi 1.4.11. Untuk **teks**
+  /// pakai [tealText], karena teal ini hanya 3.42:1 di atas sage.
   static const Color teal = Color(0xFF3B8F7B);
+
+  /// Teal yang digelapkan khusus teks/label: 4.99:1 di sage, 5.67:1 di putih.
+  static const Color tealText = Color(0xFF2E7263);
 
   /// Warna netral untuk kartu/permukaan utama.
   static const Color white = Color(0xFFFFFFFF);
@@ -27,8 +33,8 @@ abstract final class AppColors {
   /// Latar input form.
   static const Color inputBackground = white;
 
-  /// Teks sekunder — tetap memenuhi kontras WCAG AA di atas putih/sage.
-  static Color get textMuted => forest.withValues(alpha: 0.58);
+  /// Teks sekunder — 5.92:1 di atas sage dan 6.35:1 di atas putih (WCAG AA).
+  static Color get textMuted => forest.withValues(alpha: 0.70);
 
   /// Garis pemisah dan border tipis.
   static Color get hairline => forest.withValues(alpha: 0.10);

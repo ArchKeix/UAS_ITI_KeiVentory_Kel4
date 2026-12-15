@@ -367,8 +367,67 @@ class _MobileNavBar extends StatelessWidget {
   final HomeDestination selected;
   final ValueChanged<HomeDestination> onSelect;
 
+  /// Empat tujuan tersering; sisanya masuk lembar "Lainnya" supaya label
+  /// tidak terlipat jadi dua baris di layar sempit.
+  static const List<HomeDestination> primary = <HomeDestination>[
+    HomeDestination.beranda,
+    HomeDestination.monitoring,
+    HomeDestination.stockEntry,
+    HomeDestination.reports,
+  ];
+
+  static List<HomeDestination> get extra => HomeDestination.values
+      .where((HomeDestination destination) => !primary.contains(destination))
+      .toList();
+
+  Future<void> _openMore(BuildContext context) async {
+    final HomeDestination? picked = await showModalBottomSheet<HomeDestination>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                0,
+                AppSpacing.md,
+                AppSpacing.xs,
+              ),
+              child: Text(
+                'Menu lainnya',
+                style: Theme.of(sheetContext).textTheme.titleSmall,
+              ),
+            ),
+            for (final HomeDestination destination in extra)
+              ListTile(
+                leading: Icon(
+                  destination == selected
+                      ? destination.activeIcon
+                      : destination.icon,
+                  color: destination == selected
+                      ? AppColors.forest
+                      : AppColors.tealText,
+                ),
+                title: Text(destination.label),
+                trailing: destination == selected
+                    ? const Icon(Icons.check_rounded, size: 18)
+                    : null,
+                onTap: () => Navigator.pop(sheetContext, destination),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) onSelect(picked);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool moreSelected = extra.contains(selected);
     return Container(
       decoration: BoxDecoration(
         color: AppColors.white,
@@ -378,17 +437,28 @@ class _MobileNavBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 62,
+          height: 64,
           child: Row(
             children: [
-              for (final HomeDestination destination in HomeDestination.values)
+              for (final HomeDestination destination in primary)
                 Expanded(
                   child: _MobileNavItem(
-                    destination: destination,
+                    label: destination.label,
+                    icon: destination.icon,
+                    activeIcon: destination.activeIcon,
                     selected: destination == selected,
                     onTap: () => onSelect(destination),
                   ),
                 ),
+              Expanded(
+                child: _MobileNavItem(
+                  label: 'Lainnya',
+                  icon: Icons.more_horiz_rounded,
+                  activeIcon: Icons.more_horiz_rounded,
+                  selected: moreSelected,
+                  onTap: () => _openMore(context),
+                ),
+              ),
             ],
           ),
         ),
@@ -399,12 +469,16 @@ class _MobileNavBar extends StatelessWidget {
 
 class _MobileNavItem extends StatelessWidget {
   const _MobileNavItem({
-    required this.destination,
+    required this.label,
+    required this.icon,
+    required this.activeIcon,
     required this.selected,
     required this.onTap,
   });
 
-  final HomeDestination destination;
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
   final bool selected;
   final VoidCallback onTap;
 
@@ -414,7 +488,7 @@ class _MobileNavItem extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: destination.label,
+      label: label,
       child: InkWell(
         onTap: onTap,
         child: Column(
@@ -422,24 +496,29 @@ class _MobileNavItem extends StatelessWidget {
           children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
               decoration: BoxDecoration(
                 color: selected ? AppColors.lime.withValues(alpha: 0.35) : null,
                 borderRadius: BorderRadius.circular(AppRadius.pill),
               ),
               child: Icon(
-                selected ? destination.activeIcon : destination.icon,
+                selected ? activeIcon : icon,
                 size: 20,
                 color: selected ? AppColors.forest : AppColors.textMuted,
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              destination.label,
-              style: text.labelMedium?.copyWith(
-                color: selected ? AppColors.forest : AppColors.textMuted,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.labelMedium?.copyWith(
+                  color: selected ? AppColors.forest : AppColors.textMuted,
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                ),
               ),
             ),
           ],

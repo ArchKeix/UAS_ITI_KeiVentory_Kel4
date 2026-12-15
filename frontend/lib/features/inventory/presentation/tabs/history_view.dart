@@ -213,7 +213,7 @@ class _RangeRow extends StatelessWidget {
         if (controller.isHistoryRangeCustom)
           Text(
             label,
-            style: text.bodySmall?.copyWith(color: AppColors.teal),
+            style: text.bodySmall?.copyWith(color: AppColors.tealText),
           ),
       ],
     );

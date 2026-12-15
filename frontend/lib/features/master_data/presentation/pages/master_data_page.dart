@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -6,6 +7,7 @@ import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/kk_card.dart';
 import '../../../../core/widgets/kk_section_header.dart';
 import '../../application/master_data_controller.dart';
+import '../../../dashboard/presentation/dashboard_format.dart';
 import '../../domain/master_models.dart';
 
 class MasterDataPage extends StatefulWidget {
@@ -53,6 +55,8 @@ class _MasterDataPageState extends State<MasterDataPage> {
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
         final bool wide = constraints.maxWidth >= 760;
+        final bool empty =
+            _controller.products.isEmpty && _controller.materials.isEmpty;
         return SingleChildScrollView(
           padding: EdgeInsets.symmetric(
             horizontal: wide ? 32 : 16,
@@ -71,30 +75,13 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   const SizedBox(height: AppSpacing.lg),
                   if (_controller.loading)
                     const Center(child: CircularProgressIndicator())
-                  else if (_controller.error != null) ...[
-                    Text(
-                      _controller.error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                    if (_controller.products.isEmpty &&
-                        _controller.materials.isEmpty)
-                      TextButton(
-                        onPressed: _controller.load,
-                        child: const Text('Coba lagi'),
-                      ),
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-                  if (_controller.loading)
-                    const SizedBox.shrink()
-                  else if (_controller.error != null &&
-                      _controller.products.isEmpty &&
-                      _controller.materials.isEmpty)
-                    const Text(
-                      'Data belum dapat dimuat. Periksa koneksi lalu coba lagi.',
-                    )
+                  else if (_controller.error != null && empty)
+                    _errorCard()
                   else ...[
+                    if (_controller.error != null) ...[
+                      _inlineError(_controller.error!),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
                     Wrap(
                       spacing: 8,
                       children: [
@@ -122,6 +109,35 @@ class _MasterDataPageState extends State<MasterDataPage> {
         );
       },
     ),
+  );
+
+  /// Satu-satunya tampilan galat saat data belum pernah termuat.
+  Widget _errorCard() => KkCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _controller.error!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        const Text('Periksa koneksi ke server lalu muat ulang data.'),
+        const SizedBox(height: AppSpacing.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: _controller.load,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Muat ulang'),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _inlineError(String message) => Text(
+    message,
+    style: TextStyle(color: Theme.of(context).colorScheme.error),
   );
 
   Widget _productList() {
@@ -161,7 +177,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  '${item.id} · ${item.category} · ${_money(item.price)} · Min. ${item.minimumStock} pcs',
+                  '${item.id} · ${item.category} · ${DashboardFormat.rupiah(item.price)} · Min. ${item.minimumStock} pcs',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -225,7 +241,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  '${item.id} · ${item.openingStock} ${item.unit} · Min. ${item.minimumStock} · Beli ${_money(item.lastPurchasePrice)}',
+                  '${item.id} · ${item.openingStock} ${item.unit} · Min. ${item.minimumStock} · Beli ${DashboardFormat.rupiah(item.lastPurchasePrice)}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -312,7 +328,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Kategori: ${item.category}'),
-          Text('Harga jual: ${_money(item.price)}'),
+          Text('Harga jual: ${DashboardFormat.rupiah(item.price)}'),
           Text('Batas minimum: ${item.minimumStock} pcs'),
           Text('Kode produk: ${item.id}'),
         ],
@@ -345,115 +361,166 @@ class _MasterDataPageState extends State<MasterDataPage> {
     final Map<String, double> recipe = Map<String, double>.of(
       item?.recipe ?? const {},
     );
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    bool submitted = false;
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(item == null ? 'Tambah Produk' : 'Edit Produk'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nama produk'),
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: category,
-                    decoration: const InputDecoration(labelText: 'Kategori'),
-                    items:
-                        const [
-                              'Gelang',
-                              'Kalung',
-                              'Bros',
-                              'Konektor Masker',
-                              'Lainnya',
-                            ]
-                            .map(
-                              (value) => DropdownMenuItem(
-                                value: value,
-                                child: Text(value),
-                              ),
-                            )
-                            .toList(),
-                    onChanged: (value) =>
-                        setDialogState(() => category = value ?? category),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: price,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Harga jual (Rp)',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: minimum,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Stok minimum (pcs)',
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  if (_controller.error != null)
-                    Text(
-                      _controller.error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+          content: Form(
+            key: formKey,
+            autovalidateMode: submitted
+                ? AutovalidateMode.onUserInteraction
+                : AutovalidateMode.disabled,
+            child: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: name,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama produk *',
                       ),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Nama produk wajib diisi.'
+                          : null,
                     ),
-                  const SizedBox(height: 12),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('Kebutuhan bahan per produk'),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final MasterMaterial material in _controller.materials)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              material.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          SizedBox(
-                            width: 110,
-                            child: TextFormField(
-                              key: ValueKey<String>(
-                                '${item?.id}-${material.id}-${recipe[material.id]}',
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: category,
+                      decoration: const InputDecoration(labelText: 'Kategori'),
+                      items:
+                          const [
+                                'Gelang',
+                                'Kalung',
+                                'Bros',
+                                'Konektor Masker',
+                                'Lainnya',
+                              ]
+                              .map(
+                                (value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text(value),
+                                ),
+                              )
+                              .toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => category = value ?? category),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: price,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Harga jual (Rp) *',
+                        suffixText: 'Rp',
+                      ),
+                      validator: (value) {
+                        final int? parsed = int.tryParse((value ?? '').trim());
+                        if (parsed == null) {
+                          return 'Masukkan harga berupa angka.';
+                        }
+                        if (parsed <= 0) return 'Harga harus lebih dari nol.';
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: minimum,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Stok minimum (pcs) *',
+                      ),
+                      validator: (value) =>
+                          int.tryParse((value ?? '').trim()) == null
+                          ? 'Masukkan stok minimum berupa angka.'
+                          : null,
+                    ),
+                    const SizedBox(height: 20),
+                    if (_controller.error != null) ...[
+                      Text(
+                        _controller.error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text('Kebutuhan bahan per produk'),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final MasterMaterial material in _controller.materials)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                material.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                              initialValue:
-                                  recipe[material.id]?.toString() ?? '',
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 150,
+                              child: TextFormField(
+                                key: ValueKey<String>('recipe-${material.id}'),
+                                initialValue:
+                                    recipe[material.id]?.toString() ?? '',
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                inputFormatters: <TextInputFormatter>[
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'[0-9.,]'),
                                   ),
-                              decoration: InputDecoration(
-                                hintText: material.unit,
+                                ],
+                                decoration: InputDecoration(
+                                  labelText: 'Jumlah',
+                                  suffixText: material.unit,
+                                ),
+                                validator: (value) {
+                                  final String text = (value ?? '').trim();
+                                  if (text.isEmpty) return null;
+                                  final double? amount = double.tryParse(
+                                    text.replaceAll(',', '.'),
+                                  );
+                                  if (amount == null || amount < 0) {
+                                    return 'Angka';
+                                  }
+                                  return null;
+                                },
+                                onChanged: (value) {
+                                  final double? amount = double.tryParse(
+                                    value.replaceAll(',', '.'),
+                                  );
+                                  if (amount == null || amount <= 0) {
+                                    recipe.remove(material.id);
+                                  } else {
+                                    recipe[material.id] = amount;
+                                  }
+                                },
                               ),
-                              onChanged: (value) {
-                                final double? amount = double.tryParse(value);
-                                if (amount == null || amount <= 0) {
-                                  recipe.remove(material.id);
-                                } else {
-                                  recipe[material.id] = amount;
-                                }
-                              },
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -466,21 +533,14 @@ class _MasterDataPageState extends State<MasterDataPage> {
               onPressed: _controller.saving
                   ? null
                   : () async {
-                      final int? parsedPrice = int.tryParse(price.text);
-                      final int? parsedMinimum = int.tryParse(minimum.text);
-                      if (name.text.trim().isEmpty ||
-                          parsedPrice == null ||
-                          parsedPrice < 0 ||
-                          parsedMinimum == null ||
-                          parsedMinimum < 0) {
-                        return;
-                      }
+                      setDialogState(() => submitted = true);
+                      if (!(formKey.currentState?.validate() ?? false)) return;
                       final success = await _controller.saveProduct(
                         id: item?.id,
                         name: name.text.trim(),
                         category: category,
-                        price: parsedPrice,
-                        minimumStock: parsedMinimum,
+                        price: int.parse(price.text.trim()),
+                        minimumStock: int.parse(minimum.text.trim()),
                         recipe: recipe,
                       );
                       if (!context.mounted) return;
@@ -513,7 +573,9 @@ class _MasterDataPageState extends State<MasterDataPage> {
           Text('Satuan: ${item.unit}'),
           Text('Stok awal: ${item.openingStock} ${item.unit}'),
           Text('Batas minimum: ${item.minimumStock} ${item.unit}'),
-          Text('Harga beli terakhir: ${_money(item.lastPurchasePrice)}'),
+          Text(
+            'Harga beli terakhir: ${DashboardFormat.rupiah(item.lastPurchasePrice)}',
+          ),
           Text('Kode: ${item.id}'),
         ],
       ),
@@ -545,77 +607,126 @@ class _MasterDataPageState extends State<MasterDataPage> {
       text: item?.lastPurchasePrice.toString(),
     );
     String unit = item?.unit ?? 'pcs';
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    bool submitted = false;
     await showDialog<void>(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(item == null ? 'Tambah Bahan Baku' : 'Edit Bahan Baku'),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Nama bahan'),
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: unit,
-                    decoration: const InputDecoration(labelText: 'Satuan'),
-                    items: const ['pcs', 'gram', 'meter', 'pak']
-                        .map(
-                          (value) => DropdownMenuItem(
-                            value: value,
-                            child: Text(value),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) =>
-                        setDialogState(() => unit = value ?? unit),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: opening,
-                    enabled: item == null,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: 'Stok awal',
-                      helperText: item == null
-                          ? null
-                          : 'Stok diubah melalui pencatatan stok.',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: minimum,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(
-                      labelText: 'Stok minimum',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: price,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Harga beli terakhir (Rp)',
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  if (_controller.error != null)
-                    Text(
-                      _controller.error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+          content: Form(
+            key: formKey,
+            autovalidateMode: submitted
+                ? AutovalidateMode.onUserInteraction
+                : AutovalidateMode.disabled,
+            child: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: name,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama bahan *',
                       ),
+                      validator: (value) => (value ?? '').trim().isEmpty
+                          ? 'Nama bahan wajib diisi.'
+                          : null,
                     ),
-                ],
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      initialValue: unit,
+                      decoration: const InputDecoration(labelText: 'Satuan'),
+                      items: const ['pcs', 'gram', 'meter', 'pak']
+                          .map(
+                            (value) => DropdownMenuItem(
+                              value: value,
+                              child: Text(value),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) =>
+                          setDialogState(() => unit = value ?? unit),
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: opening,
+                      enabled: item == null,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: item == null ? 'Stok awal *' : 'Stok awal',
+                        suffixText: unit,
+                        helperText: item == null
+                            ? null
+                            : 'Stok diubah melalui pencatatan stok.',
+                      ),
+                      validator: (value) {
+                        if (item != null) return null;
+                        final double? parsed = double.tryParse(
+                          (value ?? '').replaceAll(',', '.'),
+                        );
+                        if (parsed == null || parsed < 0) {
+                          return 'Masukkan stok awal berupa angka.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: minimum,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                      ],
+                      decoration: InputDecoration(
+                        labelText: 'Stok minimum *',
+                        suffixText: unit,
+                      ),
+                      validator: (value) {
+                        final double? parsed = double.tryParse(
+                          (value ?? '').replaceAll(',', '.'),
+                        );
+                        if (parsed == null || parsed < 0) {
+                          return 'Masukkan stok minimum berupa angka.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: price,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Harga beli terakhir (Rp) *',
+                        suffixText: 'Rp',
+                      ),
+                      validator: (value) =>
+                          int.tryParse((value ?? '').trim()) == null
+                          ? 'Masukkan harga berupa angka.'
+                          : null,
+                    ),
+                    const SizedBox(height: 16),
+                    if (_controller.error != null)
+                      Text(
+                        _controller.error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -628,27 +739,21 @@ class _MasterDataPageState extends State<MasterDataPage> {
               onPressed: _controller.saving
                   ? null
                   : () async {
-                      final double? startStock = double.tryParse(opening.text);
-                      final double? minimumStock = double.tryParse(
-                        minimum.text,
-                      );
-                      final int? purchasePrice = int.tryParse(price.text);
-                      if (name.text.trim().isEmpty ||
-                          startStock == null ||
-                          startStock < 0 ||
-                          minimumStock == null ||
-                          minimumStock < 0 ||
-                          purchasePrice == null ||
-                          purchasePrice < 0) {
-                        return;
-                      }
+                      setDialogState(() => submitted = true);
+                      if (!(formKey.currentState?.validate() ?? false)) return;
                       final success = await _controller.saveMaterial(
                         id: item?.id,
                         name: name.text.trim(),
                         unit: unit,
-                        openingStock: startStock,
-                        minimumStock: minimumStock,
-                        lastPurchasePrice: purchasePrice,
+                        openingStock:
+                            double.tryParse(
+                              opening.text.replaceAll(',', '.'),
+                            ) ??
+                            0,
+                        minimumStock: double.parse(
+                          minimum.text.replaceAll(',', '.'),
+                        ),
+                        lastPurchasePrice: int.parse(price.text.trim()),
                       );
                       if (!context.mounted) return;
                       if (success) {
@@ -730,9 +835,6 @@ class _MasterDataPageState extends State<MasterDataPage> {
       backgroundColor: Theme.of(context).colorScheme.error,
     ),
   );
-
-  String _money(int value) =>
-      'Rp ${value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (match) => '.')}';
 }
 
 class _IconTile extends StatelessWidget {
