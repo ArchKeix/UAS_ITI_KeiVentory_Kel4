@@ -74,6 +74,7 @@ class StockEntryRepository {
           type: 'Produk',
           unit: 'pcs',
           stock: balances['Produk:${raw['id']}'] ?? 0,
+          price: (raw['price'] as num?)?.toInt(),
         ),
       for (final dynamic raw in data['materials'] as List<dynamic>)
         StockEntryItem(
@@ -120,6 +121,10 @@ class StockEntryRepository {
     );
   }
 
+  Future<void> deleteMovement(String id) async {
+    await _request('/api/stock-movements/$id', method: 'DELETE');
+  }
+
   Future<StockEntryRecord> record({
     required StockEntryItem item,
     required StockEntryAction action,
@@ -140,7 +145,7 @@ class StockEntryRepository {
         'reason': reason.trim(),
         'occurred_at': date.toUtc().toIso8601String(),
         'sale_price': salePrice,
-        'sale_channel': saleChannel,
+        'sale_channel': saleChannel ?? 'Tidak dicatat',
       },
     ) as Map<String, dynamic>;
     return StockEntryRecord(

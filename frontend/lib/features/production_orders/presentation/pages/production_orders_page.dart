@@ -9,7 +9,14 @@ import '../../application/production_orders_controller.dart';
 import '../../../inventory/domain/inventory_stock.dart';
 
 class ProductionOrdersPage extends StatefulWidget {
-  const ProductionOrdersPage({super.key});
+  const ProductionOrdersPage({
+    super.key,
+    this.refreshToken = 0,
+    this.onDataChanged,
+  });
+
+  final int refreshToken;
+  final Future<void> Function()? onDataChanged;
 
   @override
   State<ProductionOrdersPage> createState() => _ProductionOrdersPageState();
@@ -19,6 +26,17 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
   late final ProductionOrdersController _controller =
       ProductionOrdersController();
   int _tab = 0;
+  int _lastRefreshToken = 0;
+
+  @override
+  void didUpdateWidget(covariant ProductionOrdersPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken &&
+        widget.refreshToken != _lastRefreshToken) {
+      _lastRefreshToken = widget.refreshToken;
+      _controller.load();
+    }
+  }
 
   @override
   void dispose() {
@@ -219,6 +237,8 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
                 );
                 if (mounted && !ok) {
                   _message(_controller.error ?? 'Gagal mengubah status.');
+                } else if (ok) {
+                  await widget.onDataChanged?.call();
                 }
               },
               onCreateBatch: order.batchId == null
@@ -235,7 +255,11 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
     ProductionStatus status,
   ) async {
     final ok = await _controller.updateBatchStatus(batch.id, status);
-    if (mounted && !ok) _message(_controller.error ?? 'Gagal mengubah status.');
+    if (mounted && !ok) {
+      _message(_controller.error ?? 'Gagal mengubah status.');
+    } else if (ok) {
+      await widget.onDataChanged?.call();
+    }
   }
 
   Future<void> _completeBatch(ManagedBatch batch) async {
@@ -447,7 +471,10 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
       ),
     );
     target.dispose();
-    if (saved == true && mounted) _message('Batch produksi berhasil dibuat.');
+    if (saved == true && mounted) {
+      _message('Batch produksi berhasil dibuat.');
+      await widget.onDataChanged?.call();
+    }
   }
 
   String _productFromDescription(String description) {
@@ -565,7 +592,10 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
     description.dispose();
     quantity.dispose();
     price.dispose();
-    if (saved == true && mounted) _message('Pesanan custom berhasil dicatat.');
+    if (saved == true && mounted) {
+      _message('Pesanan custom berhasil dicatat.');
+      await widget.onDataChanged?.call();
+    }
   }
 
   String _date(DateTime date) =>

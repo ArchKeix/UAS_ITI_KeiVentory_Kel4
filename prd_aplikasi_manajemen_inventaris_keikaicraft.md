@@ -178,7 +178,7 @@ Prioritas memakai MoSCoW: **M** (wajib), **S** (sebaiknya ada), **C** (opsional)
 | FR-71 | Laporan penjualan per periode/produk/kategori dan produk terlaris | M | 🟡 Ringkasan tersedia dari data dummy; bukan data transaksi aktual. |
 | FR-72 | Laporan pembelian dan pemakaian bahan | M | 🟡 Ringkasan lokal/dummy tersedia. |
 | FR-73 | Laporan batch dan produk selesai per periode/produk | S | 🟡 Ringkasan lokal/dummy tersedia. |
-| FR-74 | Ekspor PDF/CSV dan berbagi WhatsApp | S | ❌ Belum berjalan; tombol CSV saat ini hanya menampilkan pesan bahwa ekspor siap disiapkan. |
+| FR-74 | Ekspor PDF/CSV dan berbagi WhatsApp | S | 🟡 Ekspor CSV (empat berkas) dan PDF sudah berjalan dari halaman Laporan dengan data backend/lokal dan sudah diuji; berbagi ke WhatsApp belum dibuat. |
 | FR-75 | Estimasi laba kotor dari harga bahan | C | ❌ Belum ada perhitungan laba kotor. |
 
 

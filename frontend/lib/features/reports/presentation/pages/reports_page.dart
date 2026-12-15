@@ -10,13 +10,17 @@ import '../../../inventory/presentation/inventory_scope.dart';
 import '../../../dashboard/presentation/dashboard_format.dart';
 import '../../application/reports_controller.dart';
 import '../../data/reports_repository.dart';
+import '../../export/report_exporter.dart';
 
 class ReportsPage extends StatefulWidget {
-  const ReportsPage({super.key, this.repository});
+  const ReportsPage({super.key, this.repository, this.writer});
 
   /// Dapat diinjeksi pada pengujian; default mengikuti `API_BASE_URL`
   /// (backend) atau perhitungan dari snapshot lokal.
   final ReportsRepository? repository;
+
+  /// Penulis berkas ekspor; dapat diganti saat pengujian.
+  final ReportFileWriter? writer;
 
   @override
   State<ReportsPage> createState() => _ReportsPageState();
@@ -26,6 +30,10 @@ class _ReportsPageState extends State<ReportsPage> {
   ReportsController? _controller;
   InventorySnapshot? _snapshot;
   int _tab = 0;
+  bool _exporting = false;
+
+  ReportFileWriter get _writer =>
+      widget.writer ?? const AppDocumentsReportWriter();
 
   @override
   void didChangeDependencies() {
@@ -88,12 +96,25 @@ class _ReportsPageState extends State<ReportsPage> {
                               color: AppColors.teal,
                             ),
                           OutlinedButton.icon(
-                            onPressed: () => _showExport(context),
-                            icon: const Icon(
-                              Icons.file_download_outlined,
-                              size: 18,
+                            onPressed: _exporting
+                                ? null
+                                : () => _openExportSheet(context),
+                            icon: _exporting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.teal,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.file_download_outlined,
+                                    size: 18,
+                                  ),
+                            label: Text(
+                              _exporting ? 'Menyiapkan...' : 'Ekspor',
                             ),
-                            label: const Text('Ekspor CSV'),
                           ),
                         ],
                       ),
@@ -153,14 +174,75 @@ class _ReportsPageState extends State<ReportsPage> {
     );
   }
 
-  void _showExport(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Ekspor CSV/PDF belum tersedia. Data laporan sudah tersimpan di server.',
+  Future<void> _openExportSheet(BuildContext context) async {
+    final ReportsController? controller = _controller;
+    if (controller == null) return;
+    final String? choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            ListTile(
+              title: const Text('Menyiapkan laporan'),
+              subtitle: Text(
+                'Periode ${DashboardFormat.dateShort(controller.rangeStart)}'
+                ' - ${DashboardFormat.dateShort(controller.rangeEnd)}'
+                '${controller.isRemote ? '' : ' (data lokal)'}',
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.table_view_outlined),
+              title: const Text('CSV'),
+              subtitle: const Text(
+                'Empat berkas: stok, penjualan, bahan baku, produksi',
+              ),
+              onTap: () => Navigator.of(sheetContext).pop('csv'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('PDF'),
+              subtitle: const Text('Ringkasan dan seluruh tabel dalam satu berkas'),
+              onTap: () => Navigator.of(sheetContext).pop('pdf'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
         ),
       ),
     );
+    if (choice == null) return;
+    await _runExport(choice);
+  }
+
+  Future<void> _runExport(String kind) async {
+    final ReportsController? controller = _controller;
+    if (controller == null || _exporting) return;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _exporting = true);
+    try {
+      final ReportExportResult result = kind == 'pdf'
+          ? await exportPdfReport(controller: controller, writer: _writer)
+          : await exportCsvReport(controller: controller, writer: _writer);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            result.count == 1
+                ? 'PDF disimpan: ${result.fileNames}'
+                : 'CSV disimpan (${result.count} berkas) di ${result.folder}',
+          ),
+        ),
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Ekspor gagal: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 }
 

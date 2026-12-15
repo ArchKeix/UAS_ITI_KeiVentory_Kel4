@@ -62,6 +62,12 @@ class _HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
+  Future<void> _dataChanged() async {
+    if (!mounted) return;
+    setState(() => _refreshToken++);
+    await _inventory.load();
+  }
+
   void _select(HomeDestination destination) {
     if (destination == _destination) return;
     // Layar pencatatan/produksi/Data Master mengubah data di backend, jadi
@@ -100,9 +106,18 @@ class _HomeShellState extends State<HomeShell> {
               ),
               const NotificationsPage(),
               const ReportsPage(),
-              const MasterDataPage(),
-              const StockEntryPage(),
-              const ProductionOrdersPage(),
+              MasterDataPage(
+                refreshToken: _refreshToken,
+                onDataChanged: _dataChanged,
+              ),
+              StockEntryPage(
+                refreshToken: _refreshToken,
+                onDataChanged: _dataChanged,
+              ),
+              ProductionOrdersPage(
+                refreshToken: _refreshToken,
+                onDataChanged: _dataChanged,
+              ),
             ],
           );
 

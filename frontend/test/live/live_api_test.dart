@@ -21,7 +21,9 @@ import 'package:keikaicraft_inventory/features/inventory/data/inventory_reposito
 import 'package:keikaicraft_inventory/features/inventory/domain/inventory_snapshot.dart';
 import 'package:keikaicraft_inventory/features/notifications/data/notification_repository.dart';
 import 'package:keikaicraft_inventory/features/notifications/domain/inventory_notification.dart';
+import 'package:keikaicraft_inventory/features/reports/application/reports_controller.dart';
 import 'package:keikaicraft_inventory/features/reports/data/reports_repository.dart';
+import 'package:keikaicraft_inventory/features/reports/export/report_exporter.dart';
 
 const String liveBaseUrl = String.fromEnvironment('LIVE_API_BASE_URL');
 const String liveUser = String.fromEnvironment('LIVE_USER');
@@ -31,6 +33,21 @@ const String tokenKey = 'keikaicraft.auth.access_token';
 /// `true` saat dijalankan tepat setelah smoke test membuat data `SMOKE-*`,
 /// sehingga keberadaan data tersebut diwajibkan.
 const bool requireSmokeData = bool.fromEnvironment('LIVE_SMOKE');
+
+class _MemoryWriter implements ReportFileWriter {
+  final List<String> names = <String>[];
+  final List<List<int>> bytes = <List<int>>[];
+
+  @override
+  Future<String> write({
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    names.add(fileName);
+    this.bytes.add(bytes);
+    return '/uji/$fileName';
+  }
+}
 
 void main() {
   final bool skip = liveBaseUrl.trim().isEmpty;
@@ -138,6 +155,46 @@ void main() {
       expect(row.bought, greaterThanOrEqualTo(0));
       expect(row.used, greaterThanOrEqualTo(0));
     }
+  }, skip: skip);
+
+  test('Ekspor CSV/PDF memakai angka server yang sedang aktif', () async {
+    final ApiClient client = ApiClient(baseUrl: liveBaseUrl);
+    final InventorySnapshot snapshot = await ApiInventoryRepository(
+      client: client,
+    ).load();
+    final ReportsController controller = ReportsController(
+      snapshot: snapshot,
+      repository: ApiReportsRepository(client: client),
+    )..setPeriod(ReportPeriod.bulanan);
+    await controller.load();
+    expect(controller.status, ReportsStatus.ready);
+
+    final _MemoryWriter writer = _MemoryWriter();
+    final ReportExportResult csv = await exportCsvReport(
+      controller: controller,
+      writer: writer,
+    );
+    expect(csv.count, 4);
+
+    final String salesCsv = utf8.decode(writer.bytes[1].sublist(3));
+    expect(salesCsv, startsWith('Produk,Kategori,Unit terjual,Omzet'));
+
+    // Angka ringkasan CSV harus sama dengan angka backend.
+    final String totalRow = salesCsv
+        .split('\r\n')
+        .firstWhere((row) => row.startsWith('Total,'));
+    expect(totalRow, 'Total,,${controller.salesUnits},${controller.salesRevenue}');
+
+    if (requireSmokeData) {
+      expect(salesCsv, contains('Smoke Gelang'));
+    }
+
+    final ReportExportResult pdf = await exportPdfReport(
+      controller: controller,
+      writer: writer,
+    );
+    expect(pdf.count, 1);
+    expect(String.fromCharCodes(writer.bytes.last.take(5)), '%PDF-');
   }, skip: skip);
 
   test('Notifikasi dan pengaturannya tersimpan di backend', () async {

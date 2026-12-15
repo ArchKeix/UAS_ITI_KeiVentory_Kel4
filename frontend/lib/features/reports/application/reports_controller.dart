@@ -108,6 +108,26 @@ class ReportsController extends ChangeNotifier {
     return result;
   }
 
+  /// Rincian penjualan per produk untuk ekspor; omzet hanya dari backend.
+  List<SalesProductRow> get salesProductRows {
+    final List<SalesProductRow> remote =
+        _bundle?.sales.productRows ?? const <SalesProductRow>[];
+    if (remote.isNotEmpty) return remote;
+    final Map<String, int> perProduct = salesByProduct;
+    final List<SalesProductRow> rows = <SalesProductRow>[
+      for (final MapEntry<String, int> entry in perProduct.entries)
+        SalesProductRow(
+          name: entry.key,
+          category: snapshot.products
+              .where((product) => product.name == entry.key)
+              .map((product) => product.category)
+              .firstOrNull ?? '—',
+          units: entry.value,
+        ),
+    ]..sort((a, b) => b.units.compareTo(a.units));
+    return rows;
+  }
+
   Map<String, int> get salesByCategory {
     final Map<String, int>? remote = _bundle?.sales.byCategory;
     if (remote != null) return remote;
@@ -128,6 +148,32 @@ class ReportsController extends ChangeNotifier {
   double get totalMaterialStock =>
       _bundle?.materialStock ??
       snapshot.materials.fold(0, (sum, material) => sum + material.stock);
+
+  /// Rincian stok per item: dari backend bila ada, jika tidak dari snapshot.
+  List<StockReportRow> get stockRows {
+    final List<StockReportRow> remote = _bundle?.stockRows ?? const <StockReportRow>[];
+    if (remote.isNotEmpty) return remote;
+    return <StockReportRow>[
+      for (final DashboardProduct product in snapshot.products)
+        StockReportRow(
+          itemType: 'product',
+          name: product.name,
+          category: product.category,
+          unit: 'pcs',
+          stock: product.stock.toDouble(),
+          price: product.price,
+          value: product.stockValue,
+        ),
+      for (final DashboardMaterial material in snapshot.materials)
+        StockReportRow(
+          itemType: 'material',
+          name: material.name,
+          category: 'Bahan Baku',
+          unit: material.unit.label,
+          stock: material.stock,
+        ),
+    ];
+  }
 
   List<DashboardProduct> get attentionProducts =>
       snapshot.products.where((item) => item.needsAttention).toList();
@@ -181,10 +227,34 @@ class ReportsController extends ChangeNotifier {
   int get completedUnits {
     final List<ProductionReportRow>? rows = _bundle?.productions;
     if (rows != null) return rows.fold(0, (sum, row) => sum + row.units);
-    return snapshot.production.fold(0, (sum, batch) => sum + batch.completed);
+    return snapshot.production
+        .where((batch) => batch.isDone)
+        .fold(0, (sum, batch) => sum + batch.completed);
   }
 
-  /// Rekap produksi selesai per produk dari backend.
-  List<ProductionReportRow> get productionRows =>
-      _bundle?.productions ?? const <ProductionReportRow>[];
+  /// Rekap produksi selesai per produk: dari backend, jika tidak dari snapshot.
+  List<ProductionReportRow> get productionRows {
+    final List<ProductionReportRow> remote =
+        _bundle?.productions ?? const <ProductionReportRow>[];
+    if (remote.isNotEmpty) return remote;
+    final Map<String, ProductionReportRow> grouped =
+        <String, ProductionReportRow>{};
+    for (final ProductionBatch batch in snapshot.production) {
+      if (!batch.isDone) continue;
+      final ProductionReportRow? previous = grouped[batch.productName];
+      grouped[batch.productName] = ProductionReportRow(
+        productName: batch.productName,
+        category:
+            snapshot.products
+                .where((product) => product.name == batch.productName)
+                .map((product) => product.category)
+                .firstOrNull ??
+            '—',
+        batches: (previous?.batches ?? 0) + 1,
+        units: (previous?.units ?? 0) + batch.completed,
+      );
+    }
+    return grouped.values.toList()
+      ..sort((a, b) => b.units.compareTo(a.units));
+  }
 }

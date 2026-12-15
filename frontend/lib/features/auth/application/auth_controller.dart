@@ -46,7 +46,17 @@ class AuthController extends ChangeNotifier {
     try {
       final AppUser? user = await repository.currentUser();
       _applyUser(user);
-    } on Object {
+    } on Object catch (error) {
+      // Token kedaluwarsa/tidak valid adalah kondisi normal: arahkan pengguna
+      // ke login, bukan tampilkan halaman error fatal.
+      if (error is AuthException &&
+          (error.message.contains('Sesi tidak valid') ||
+              error.message.contains('401'))) {
+        _status = AuthStatus.unauthenticated;
+        _errorMessage = null;
+        notifyListeners();
+        return;
+      }
       _fatalError =
           'Sesi tidak dapat dipulihkan. Periksa koneksi server dan '
           'penyimpanan perangkat, lalu coba lagi.';

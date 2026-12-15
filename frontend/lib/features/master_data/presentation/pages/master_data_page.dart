@@ -9,10 +9,17 @@ import '../../application/master_data_controller.dart';
 import '../../domain/master_models.dart';
 
 class MasterDataPage extends StatefulWidget {
-  const MasterDataPage({super.key, this.controller});
+  const MasterDataPage({
+    super.key,
+    this.controller,
+    this.refreshToken = 0,
+    this.onDataChanged,
+  });
 
   /// Dapat diinjeksi pada pengujian; default memakai repository API.
   final MasterDataController? controller;
+  final int refreshToken;
+  final Future<void> Function()? onDataChanged;
 
   @override
   State<MasterDataPage> createState() => _MasterDataPageState();
@@ -22,6 +29,17 @@ class _MasterDataPageState extends State<MasterDataPage> {
   late final MasterDataController _controller =
       widget.controller ?? MasterDataController();
   int _tab = 0;
+  int _lastRefreshToken = 0;
+
+  @override
+  void didUpdateWidget(covariant MasterDataPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken &&
+        widget.refreshToken != _lastRefreshToken) {
+      _lastRefreshToken = widget.refreshToken;
+      _controller.load();
+    }
+  }
 
   @override
   void dispose() {
@@ -275,42 +293,8 @@ class _MasterDataPageState extends State<MasterDataPage> {
             ),
           ),
         ),
-      _recipeNeedSummary(),
     ],
   );
-
-  Widget _recipeNeedSummary() {
-    final Map<String, double> totals = {};
-    for (final MasterProduct product in _controller.products) {
-      for (final MapEntry<String, double> component in product.recipe.entries) {
-        totals[component.key] =
-            (totals[component.key] ?? 0) +
-            component.value * product.minimumStock;
-      }
-    }
-    return KkCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const KkSectionHeader(
-            title: 'Estimasi kebutuhan bahan',
-            subtitle: 'Untuk memenuhi stok minimum produk',
-            dense: true,
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (totals.isEmpty)
-            const Text(
-              'Atur resep produk untuk melihat estimasi kebutuhan bahan.',
-            )
-          else
-            for (final MapEntry<String, double> entry in totals.entries)
-              Text(
-                '${_materialName(entry.key)} · ${entry.value} ${_unit(entry.key)}',
-              ),
-        ],
-      ),
-    );
-  }
 
   String _materialName(String id) =>
       _controller.materials.where((item) => item.id == id).firstOrNull?.name ??
@@ -502,6 +486,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       if (!context.mounted) return;
                       if (success) {
                         Navigator.pop(context);
+                        await widget.onDataChanged?.call();
                       } else {
                         setDialogState(() {});
                       }
@@ -668,6 +653,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       if (!context.mounted) return;
                       if (success) {
                         Navigator.pop(context);
+                        await widget.onDataChanged?.call();
                       } else {
                         setDialogState(() {});
                       }
@@ -692,7 +678,11 @@ class _MasterDataPageState extends State<MasterDataPage> {
     if (!confirmed) return;
     final bool success = await _controller.deleteProduct(item.id);
     if (!context.mounted) return;
-    if (!success) _showError();
+    if (!success) {
+      _showError();
+    } else {
+      await widget.onDataChanged?.call();
+    }
   }
 
   Future<void> _deleteMaterial(MasterMaterial item) async {
@@ -703,7 +693,11 @@ class _MasterDataPageState extends State<MasterDataPage> {
     if (!confirmed) return;
     final bool success = await _controller.deleteMaterial(item.id);
     if (!context.mounted) return;
-    if (!success) _showError();
+    if (!success) {
+      _showError();
+    } else {
+      await widget.onDataChanged?.call();
+    }
   }
 
   Future<bool> _confirmDelete(String title, String message) async {

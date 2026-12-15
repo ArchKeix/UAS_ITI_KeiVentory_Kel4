@@ -52,12 +52,14 @@ class StockEntryItem {
     required this.type,
     required this.unit,
     required this.stock,
+    this.price,
   });
   final String id;
   final String name;
   final String type;
   final String unit;
   final double stock;
+  final int? price;
 
   StockEntryItem copyWith({double? stock}) => StockEntryItem(
     id: id,
@@ -65,5 +67,6 @@ class StockEntryItem {
     type: type,
     unit: unit,
     stock: stock ?? this.stock,
+    price: price,
   );
 }

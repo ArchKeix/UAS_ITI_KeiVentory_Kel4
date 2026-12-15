@@ -61,6 +61,7 @@ class StockEntryController extends ChangeNotifier {
       return false;
     }
     final item = items[index];
+    final int? effectiveSalePrice = salePrice ?? item.price;
     if ((action == StockEntryAction.bahanMasuk ||
             action == StockEntryAction.bahanKeluar) &&
         item.type != 'Bahan Baku') {
@@ -75,11 +76,8 @@ class StockEntryController extends ChangeNotifier {
       return false;
     }
     if (action == StockEntryAction.penjualan &&
-        (salePrice == null ||
-            salePrice < 0 ||
-            saleChannel == null ||
-            saleChannel.trim().isEmpty)) {
-      error = 'Harga dan saluran penjualan wajib diisi.';
+        (effectiveSalePrice == null || effectiveSalePrice < 0)) {
+      error = 'Harga produk belum diatur di Data Master.';
       _notify();
       return false;
     }
@@ -93,13 +91,32 @@ class StockEntryController extends ChangeNotifier {
         quantity: quantity,
         reason: reason,
         date: date,
-        salePrice: salePrice,
-        saleChannel: saleChannel,
+        salePrice: effectiveSalePrice,
+        saleChannel: saleChannel ?? 'Tidak dicatat',
       );
       items[index] = item.copyWith(stock: saved.stockAfter);
       _history.insert(0, saved);
       error = null;
       _notify();
+      return true;
+    } on Object catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+      _notify();
+      return false;
+    } finally {
+      saving = false;
+      _notify();
+    }
+  }
+
+  Future<bool> delete(String id) async {
+    if (saving) return false;
+    saving = true;
+    error = null;
+    _notify();
+    try {
+      await _repository.deleteMovement(id);
+      await load();
       return true;
     } on Object catch (e) {
       error = e.toString().replaceFirst('Exception: ', '');

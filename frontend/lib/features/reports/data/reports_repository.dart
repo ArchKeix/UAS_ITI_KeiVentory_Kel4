@@ -20,6 +20,51 @@ class MaterialReportRow {
   final double used;
 }
 
+/// Satu baris laporan stok (produk atau bahan) beserta nilai asetnya.
+class StockReportRow {
+  const StockReportRow({
+    required this.itemType,
+    required this.name,
+    required this.category,
+    required this.unit,
+    required this.stock,
+    this.price,
+    this.value,
+  });
+
+  /// `product` atau `material`.
+  final String itemType;
+  final String name;
+  final String category;
+  final String unit;
+  final double stock;
+
+  /// Harga satuan; `null` bila harga bahan belum diketahui (mode lokal).
+  final int? price;
+
+  /// Nilai aset stok (stok x harga); `null` bila [price] `null`.
+  final int? value;
+
+  bool get isProduct => itemType == 'product';
+}
+
+/// Penjualan satu produk pada periode laporan.
+class SalesProductRow {
+  const SalesProductRow({
+    required this.name,
+    required this.category,
+    required this.units,
+    this.revenue,
+  });
+
+  final String name;
+  final String category;
+  final int units;
+
+  /// Omzet produk; `null` bila hanya dihitung dari data lokal.
+  final int? revenue;
+}
+
 /// Ringkasan penjualan satu periode dari backend.
 class SalesReportSummary {
   const SalesReportSummary({
@@ -29,6 +74,7 @@ class SalesReportSummary {
     required this.grossProfit,
     required this.byCategory,
     required this.bestSellers,
+    this.productRows = const <SalesProductRow>[],
   });
 
   final int totalPcs;
@@ -41,6 +87,9 @@ class SalesReportSummary {
 
   /// Unit terjual per produk, urut dari terlaris.
   final Map<String, int> bestSellers;
+
+  /// Rincian per produk (termasuk omzet) untuk ekspor.
+  final List<SalesProductRow> productRows;
 }
 
 /// Satu baris laporan produksi per produk.
@@ -66,6 +115,7 @@ class ReportsBundle {
     required this.sales,
     required this.materials,
     required this.productions,
+    this.stockRows = const <StockReportRow>[],
   });
 
   final int productStock;
@@ -73,6 +123,9 @@ class ReportsBundle {
   final SalesReportSummary sales;
   final List<MaterialReportRow> materials;
   final List<ProductionReportRow> productions;
+
+  /// Rincian stok per item (dipakai laporan dan ekspor CSV/PDF).
+  final List<StockReportRow> stockRows;
 }
 
 /// Sumber data laporan.
@@ -112,14 +165,35 @@ class ApiReportsRepository implements ReportsRepository {
 
     int productStock = 0;
     double materialStock = 0;
+    final List<StockReportRow> stockRows = <StockReportRow>[];
     for (final dynamic raw in stock) {
       final Map<String, dynamic> row = raw as Map<String, dynamic>;
-      if ('${row['item_type']}' == 'product') {
+      final bool isProduct = '${row['item_type']}' == 'product';
+      if (isProduct) {
         productStock += _int(row['stok_saat_ini']);
       } else {
         materialStock += _double(row['stok_saat_ini']);
       }
+      stockRows.add(
+        StockReportRow(
+          itemType: '${row['item_type']}',
+          name: '${row['name']}',
+          category: isProduct ? '${row['category'] ?? '—'}' : 'Bahan Baku',
+          unit: '${row['unit'] ?? (isProduct ? 'pcs' : '')}',
+          stock: _double(row['stok_saat_ini']),
+          price: row['harga_satuan'] == null
+              ? null
+              : _int(row['harga_satuan']),
+          value: row['nilai_total_aset_stok'] == null
+              ? null
+              : _int(row['nilai_total_aset_stok']),
+        ),
+      );
     }
+    stockRows.sort((a, b) {
+      if (a.isProduct != b.isProduct) return a.isProduct ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
 
     return ReportsBundle(
       productStock: productStock,
@@ -141,6 +215,16 @@ class ApiReportsRepository implements ReportsRepository {
               in (sales['best_sellers'] as List<dynamic>? ?? const <dynamic>[]))
             '${(raw as Map<String, dynamic>)['name']}': _int(raw['total_pcs']),
         },
+        productRows: <SalesProductRow>[
+          for (final dynamic raw
+              in (sales['best_sellers'] as List<dynamic>? ?? const <dynamic>[]))
+            SalesProductRow(
+              name: '${(raw as Map<String, dynamic>)['name']}',
+              category: '${raw['category'] ?? '—'}',
+              units: _int(raw['total_pcs']),
+              revenue: _int(raw['total_rupiah']),
+            ),
+        ],
       ),
       materials: <MaterialReportRow>[
         for (final dynamic raw in materials)
@@ -155,6 +239,7 @@ class ApiReportsRepository implements ReportsRepository {
             units: _int(raw['total_unit_dihasilkan']),
           ),
       ],
+      stockRows: stockRows,
     );
   }
 

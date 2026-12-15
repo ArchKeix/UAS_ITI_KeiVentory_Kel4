@@ -9,11 +9,13 @@ import 'package:keikaicraft_inventory/features/inventory/data/inventory_reposito
 import 'package:keikaicraft_inventory/features/inventory/presentation/inventory_scope.dart';
 import 'package:keikaicraft_inventory/features/reports/application/reports_controller.dart';
 import 'package:keikaicraft_inventory/features/reports/data/reports_repository.dart';
+import 'package:keikaicraft_inventory/features/reports/export/report_exporter.dart';
 import 'package:keikaicraft_inventory/features/reports/presentation/pages/reports_page.dart';
 
 Future<InventoryController> _pump(
   WidgetTester tester, {
   ReportsRepository? repository,
+  ReportFileWriter? writer,
   Size size = const Size(1200, 1600),
 }) async {
   tester.view.physicalSize = size;
@@ -29,7 +31,11 @@ Future<InventoryController> _pump(
   await tester.pumpWidget(
     InventoryScope(
       controller: inventory,
-      child: MaterialApp(home: Scaffold(body: ReportsPage(repository: repository))),
+      child: MaterialApp(
+        home: Scaffold(
+          body: ReportsPage(repository: repository, writer: writer),
+        ),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -97,6 +103,78 @@ void main() {
     expect(find.byIcon(Icons.refresh_rounded), findsNothing);
   });
 
+  testWidgets('ekspor CSV menulis empat berkas dan menampilkan konfirmasi', (
+    tester,
+  ) async {
+    final RecordingWriter writer = RecordingWriter();
+    await _pump(
+      tester,
+      repository: FakeBundleRepository(),
+      writer: writer,
+    );
+
+    await tester.tap(find.text('Ekspor'));
+    await tester.pumpAndSettle();
+    expect(find.text('CSV'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+
+    await tester.tap(find.text('CSV'));
+    await tester.pumpAndSettle();
+
+    expect(writer.writes.length, 4);
+    expect(writer.writes.first.fileName, endsWith('.csv'));
+    expect(find.textContaining('CSV disimpan (4 berkas)'), findsOneWidget);
+    expect(find.text('Ekspor'), findsOneWidget);
+  });
+
+  testWidgets('ekspor PDF menulis satu berkas dan menyebut namanya', (
+    tester,
+  ) async {
+    final RecordingWriter writer = RecordingWriter();
+    await _pump(
+      tester,
+      repository: FakeBundleRepository(),
+      writer: writer,
+    );
+
+    await tester.tap(find.text('Ekspor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PDF'));
+    await tester.pumpAndSettle();
+
+    expect(writer.writes.length, 1);
+    expect(writer.writes.single.fileName, endsWith('.pdf'));
+    expect(find.textContaining('PDF disimpan:'), findsOneWidget);
+  });
+
+  testWidgets('kegagalan menulis berkas menampilkan pesan galat', (
+    tester,
+  ) async {
+    final RecordingWriter writer = RecordingWriter(fail: true);
+    await _pump(tester, repository: FakeBundleRepository(), writer: writer);
+
+    await tester.tap(find.text('Ekspor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CSV'));
+    await tester.pumpAndSettle();
+
+    expect(writer.writes, isEmpty);
+    expect(find.textContaining('Ekspor gagal'), findsOneWidget);
+  });
+
+  testWidgets('ekspor tetap tersedia pada mode lokal', (tester) async {
+    final RecordingWriter writer = RecordingWriter();
+    await _pump(tester, writer: writer);
+
+    await tester.tap(find.text('Ekspor'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('(data lokal)'), findsOneWidget);
+    await tester.tap(find.text('CSV'));
+    await tester.pumpAndSettle();
+
+    expect(writer.writes.length, 4);
+  });
+
   test('controller laporan lokal tetap memakai snapshot yang diinjeksi', () {
     final controller = ReportsController(
       snapshot: DashboardDummyData.buildInventory(now: DateTime(2026, 1, 7)),
@@ -106,6 +184,24 @@ void main() {
     controller.setPeriod(ReportPeriod.harian);
     expect(controller.rangeStart, isNotNull);
   });
+}
+
+class RecordingWriter implements ReportFileWriter {
+  RecordingWriter({this.fail = false});
+
+  final bool fail;
+  final List<({String fileName, List<int> bytes})> writes =
+      <({String fileName, List<int> bytes})>[];
+
+  @override
+  Future<String> write({
+    required String fileName,
+    required List<int> bytes,
+  }) async {
+    if (fail) throw Exception('Folder tidak dapat ditulis');
+    writes.add((fileName: fileName, bytes: bytes));
+    return '/dokumen/$fileName';
+  }
 }
 
 class FakeBundleRepository implements ReportsRepository {

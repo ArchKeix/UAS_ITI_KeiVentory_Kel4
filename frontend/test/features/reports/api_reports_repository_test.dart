@@ -161,14 +161,32 @@ void main() {
   );
 
   test('controller lokal tetap menghitung dari snapshot', () async {
-    final controller = ReportsController(
-      snapshot: DashboardDummyData.buildInventory(now: DateTime(2026, 1, 7)),
-    );
+    final snapshot = DashboardDummyData.buildInventory(now: DateTime(2026, 1, 7));
+    final controller = ReportsController(snapshot: snapshot);
     expect(controller.isRemote, isFalse);
     expect(controller.status, ReportsStatus.idle);
     expect(controller.grossProfit, 0);
     expect(controller.materialRows, isNotEmpty);
-    expect(controller.productionRows, isEmpty);
+    // Rekap produksi lokal dibentuk dari batch selesai pada snapshot.
+    final doneBatches = snapshot.production.where((batch) => batch.isDone);
+    expect(controller.productionRows, isNotEmpty);
+    expect(
+      controller.productionRows.fold<int>(0, (sum, row) => sum + row.batches),
+      doneBatches.length,
+    );
+    expect(
+      controller.productionRows.fold<int>(0, (sum, row) => sum + row.units),
+      doneBatches.fold<int>(0, (sum, batch) => sum + batch.completed),
+    );
+    expect(
+      controller.productionRows.fold<int>(0, (sum, row) => sum + row.units),
+      controller.completedUnits,
+    );
+    expect(controller.stockRows, isNotEmpty);
+    expect(
+      controller.stockRows.any((row) => row.isProduct),
+      isTrue,
+    );
   });
 
   test('controller melaporkan kegagalan laporan', () async {
