@@ -25,14 +25,30 @@ import '../widgets/sales_trend_chart.dart';
 /// bahan perlu perhatian, peringatan stok, pesanan mendekati tenggat, aksi
 /// cepat, dan grafik tren penjualan — seluruhnya dari data dummy lokal.
 class DashboardPage extends StatefulWidget {
-  const DashboardPage({super.key, this.repository, this.onOpenMonitoring});
+  const DashboardPage({
+    super.key,
+    this.repository,
+    this.onOpenMonitoring,
+    this.onOpenStockEntry,
+    this.onOpenProduction,
+    this.refreshToken = 0,
+  });
 
-  /// Dapat diinjeksi pada pengujian; default memakai simulasi lokal.
+  /// Dapat diinjeksi pada pengujian; default mengikuti `API_BASE_URL`.
   final DashboardRepository? repository;
 
   /// Dipanggil saat pintasan "Lihat Monitoring" / panel perhatian diketuk.
   /// `null` bila halaman dipakai sendiri (mis. pada pengujian).
   final VoidCallback? onOpenMonitoring;
+
+  /// Pintasan "Catat Penjualan"/"Bahan Masuk" bila shell menyediakannya.
+  final VoidCallback? onOpenStockEntry;
+
+  /// Pintasan "Mulai Produksi" bila shell menyediakannya.
+  final VoidCallback? onOpenProduction;
+
+  /// Berubah setiap kali data berpeluang berubah; memicu muat ulang.
+  final int refreshToken;
 
   @override
   State<DashboardPage> createState() => _DashboardPageState();
@@ -45,10 +61,18 @@ class _DashboardPageState extends State<DashboardPage> {
   void initState() {
     super.initState();
     _controller = DashboardController(
-      repository: widget.repository ?? LocalDashboardRepository(),
+      repository: widget.repository ?? defaultDashboardRepository(),
     );
     _controller.addListener(_onChanged);
     _controller.load();
+  }
+
+  @override
+  void didUpdateWidget(DashboardPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken) {
+      _controller.load();
+    }
   }
 
   void _onChanged() {
@@ -64,6 +88,15 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 
   void _handleQuickAction(QuickAction action) {
+    final VoidCallback? target = switch (action) {
+      QuickAction.catatPenjualan ||
+      QuickAction.bahanMasuk => widget.onOpenStockEntry,
+      QuickAction.mulaiProduksi => widget.onOpenProduction,
+    };
+    if (target != null) {
+      target();
+      return;
+    }
     context.showAppSnackBar(
       '${action.label}: fitur pencatatan ${action.label.toLowerCase()} akan '
       'tersedia pada modul berikutnya.',
@@ -108,13 +141,14 @@ class _DashboardPageState extends State<DashboardPage> {
     return Scaffold(
       backgroundColor: AppColors.sage,
       body: SafeArea(
-        child: _controller.status == DashboardStatus.error
-            ? _DashboardError(
-                message: _controller.errorMessage ?? 'Terjadi kesalahan.',
-                onRetry: _controller.load,
-              )
-            : _controller.isLoading || _controller.data == null
-            ? _DashboardSkeleton(user: user)
+        child: _controller.data == null
+            ? (_controller.status == DashboardStatus.error
+                  ? _DashboardError(
+                      message:
+                          _controller.errorMessage ?? 'Terjadi kesalahan.',
+                      onRetry: _controller.load,
+                    )
+                  : _DashboardSkeleton(user: user))
             : _DashboardContent(
                 controller: _controller,
                 user: user,

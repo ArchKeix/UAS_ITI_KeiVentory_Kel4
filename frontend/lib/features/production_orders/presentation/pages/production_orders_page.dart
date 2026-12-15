@@ -48,7 +48,9 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
                     subtitle:
                         'Kelola batch produksi dan tenggat pesanan pelanggan',
                     trailing: FilledButton.icon(
-                      onPressed: _tab == 0 ? _createBatch : _createOrder,
+                      onPressed: _controller.loading || _controller.saving
+                          ? null
+                          : (_tab == 0 ? _createBatch : _createOrder),
                       icon: const Icon(Icons.add, size: 18),
                       label: Text(_tab == 0 ? 'Batch Baru' : 'Pesanan Baru'),
                     ),
@@ -72,7 +74,22 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  if (_tab == 0) _productionList() else _orderList(),
+                  if (_controller.loading)
+                    const Center(child: CircularProgressIndicator())
+                  else if (_controller.error != null)
+                    Column(
+                      children: [
+                        Text(_controller.error!),
+                        TextButton(
+                          onPressed: _controller.load,
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
+                    )
+                  else if (_tab == 0)
+                    _productionList()
+                  else
+                    _orderList(),
                 ],
               ),
             ),
@@ -195,8 +212,15 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
           for (final ManagedOrder order in _controller.orders)
             _OrderTile(
               order: order,
-              onStatus: (status) =>
-                  _controller.updateOrderStatus(order.id, status),
+              onStatus: (status) async {
+                final ok = await _controller.updateOrderStatus(
+                  order.id,
+                  status,
+                );
+                if (mounted && !ok) {
+                  _message(_controller.error ?? 'Gagal mengubah status.');
+                }
+              },
               onCreateBatch: order.batchId == null
                   ? () => _createBatch(forOrder: order)
                   : null,
@@ -206,8 +230,12 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
     ),
   );
 
-  void _changeStatus(ManagedBatch batch, ProductionStatus status) {
-    _controller.updateBatchStatus(batch.id, status);
+  Future<void> _changeStatus(
+    ManagedBatch batch,
+    ProductionStatus status,
+  ) async {
+    final ok = await _controller.updateBatchStatus(batch.id, status);
+    if (mounted && !ok) _message(_controller.error ?? 'Gagal mengubah status.');
   }
 
   Future<void> _completeBatch(ManagedBatch batch) async {
@@ -269,14 +297,15 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
       );
       if (accepted != true || !mounted) return;
     }
-    final bool success = _controller.updateBatchStatus(
+    final bool success = await _controller.updateBatchStatus(
       batch.id,
       ProductionStatus.selesai,
       manualUsage: usage,
     );
+    if (!mounted) return;
     if (!success) {
       _message(
-        'Stok bahan tidak mencukupi. Sesuaikan resep atau stok bahan terlebih dahulu.',
+        _controller.error ?? 'Stok bahan tidak mencukupi. Sesuaikan resep atau stok bahan terlebih dahulu.',
       );
     } else {
       _message(
@@ -286,6 +315,10 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
   }
 
   Future<void> _createBatch({ManagedOrder? forOrder}) async {
+    if (_controller.products.isEmpty) {
+      _message('Tambahkan produk di Data Master terlebih dahulu.');
+      return;
+    }
     String product = forOrder == null
         ? _controller.products.first.name
         : _productFromDescription(forOrder.description);
@@ -385,18 +418,27 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
               child: const Text('Batal'),
             ),
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 final int? quantity = int.tryParse(target.text);
                 if (quantity == null || quantity <= 0) return;
-                Navigator.pop(
-                  context,
-                  _controller.createBatch(
-                    product: product,
-                    target: quantity,
-                    start: start,
-                    orderId: orderId ?? '',
-                  ),
+                final saved = await _controller.createBatch(
+                  product: product,
+                  target: quantity,
+                  start: start,
+                  orderId: orderId ?? '',
                 );
+                if (!context.mounted) return;
+                if (saved) {
+                  Navigator.pop(context, true);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        _controller.error ?? 'Gagal menyimpan batch.',
+                      ),
+                    ),
+                  );
+                }
               },
               child: const Text('Simpan Batch'),
             ),
@@ -489,20 +531,29 @@ class _ProductionOrdersPageState extends State<ProductionOrdersPage> {
               child: const Text('Batal'),
             ),
             FilledButton(
-              onPressed: () {
+              onPressed: () async {
                 final int? count = int.tryParse(quantity.text);
                 final int? amount = int.tryParse(price.text);
                 if (count == null || amount == null) return;
-                Navigator.pop(
-                  context,
-                  _controller.createOrder(
-                    customer: customer.text,
-                    description: description.text,
-                    quantity: count,
-                    price: amount,
-                    deadline: deadline,
-                  ),
+                final saved = await _controller.createOrder(
+                  customer: customer.text,
+                  description: description.text,
+                  quantity: count,
+                  price: amount,
+                  deadline: deadline,
                 );
+                if (!context.mounted) return;
+                if (saved) {
+                  Navigator.pop(context, true);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        _controller.error ?? 'Gagal menyimpan pesanan.',
+                      ),
+                    ),
+                  );
+                }
               },
               child: const Text('Simpan Pesanan'),
             ),

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 
-import '../../dashboard/data/dashboard_dummy_data.dart';
+import '../../master_data/data/master_data_repository.dart';
+import '../../stock_entry/data/stock_entry_repository.dart';
+import '../data/production_repository.dart';
 import '../../inventory/domain/inventory_stock.dart';
 
 @immutable
@@ -46,206 +48,213 @@ class ManagedOrder {
 }
 
 class ProductionOrdersController extends ChangeNotifier {
-  ProductionOrdersController()
-    : _products = DashboardDummyData.buildInventory().products,
-      _materials = DashboardDummyData.buildInventory().materials,
-      batches = DashboardDummyData.buildInventory().production
-          .map(
-            (b) => ManagedBatch(
-              id: b.id,
-              productName: b.productName,
-              target: b.target,
-              completed: b.completed,
-              status: b.status,
-              startedAt: b.startedAt,
-            ),
-          )
-          .toList(),
-      orders = DashboardDummyData.buildInventory().orders
-          .map(
-            (o) => ManagedOrder(
-              id: o.id,
-              customerName: o.customerName,
-              description: o.description,
-              quantity: o.quantity,
-              deadline: o.deadline,
-              status: o.status,
-              price: 0,
-            ),
-          )
-          .toList();
+  ProductionOrdersController({
+    ProductionRepository? repository,
+    ApiMasterDataRepository? masterRepository,
+    StockEntryRepository? stockRepository,
+  }) : _repository =
+           repository ??
+           ProductionRepository(
+             baseUrl: const String.fromEnvironment('API_BASE_URL'),
+           ),
+       _master =
+           masterRepository ??
+           ApiMasterDataRepository(
+             baseUrl: const String.fromEnvironment('API_BASE_URL'),
+           ),
+       _stock =
+           stockRepository ??
+           StockEntryRepository(
+             baseUrl: const String.fromEnvironment('API_BASE_URL'),
+           ) {
+    load();
+  }
+  final ProductionRepository _repository;
+  final ApiMasterDataRepository _master;
+  final StockEntryRepository _stock;
+  List<DashboardProduct> products = [];
+  List<DashboardMaterial> materials = [];
+  List<ManagedBatch> batches = [];
+  List<ManagedOrder> orders = [];
+  final Map<String, Map<String, double>> _recipes = {};
+  bool loading = true;
+  bool saving = false;
+  String? error;
+  bool _disposed = false;
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 
-  final List<DashboardProduct> _products;
-  final List<DashboardMaterial> _materials;
-  final List<ManagedBatch> batches;
-  final List<ManagedOrder> orders;
-  final Map<String, int> _productStock = {};
-  final Map<String, double> _materialStock = {};
-  final Map<String, Map<String, double>> _recipes = {
-    'Gelang Manik Daun': {'Manik-manik Kaca': 2, 'Benang Nilon': 1},
-    'Anting Resin Bunga': {'Resin Epoksi': 12},
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> load() async {
+    loading = true;
+    error = null;
+    _notify();
+    try {
+      final master = await _master.load();
+      final items = await _stock.loadItems();
+      final byId = {for (final item in items) item.id: item};
+      products = [
+        for (final p in master.products)
+          DashboardProduct(
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            stock: (byId[p.id]?.stock ?? 0).toInt(),
+            minStock: p.minimumStock,
+            price: p.price,
+          ),
+      ];
+      materials = [
+        for (final m in master.materials)
+          DashboardMaterial(
+            id: m.id,
+            name: m.name,
+            unit: MaterialUnit.values.firstWhere(
+              (u) => u.name == m.unit,
+              orElse: () => MaterialUnit.pcs,
+            ),
+            stock: byId[m.id]?.stock ?? m.openingStock,
+            minStock: m.minimumStock,
+          ),
+      ];
+      _recipes.clear();
+      for (final p in master.products) {
+        _recipes[p.name] = {
+          for (final e in p.recipe.entries)
+            if (byId[e.key] != null) byId[e.key]!.name: e.value,
+        };
+      }
+      final bs = await _repository.request('/api/production/batches') as List;
+      final os = await _repository.request('/api/production/orders') as List;
+      batches = [
+        for (final b in bs)
+          ManagedBatch(
+            id: b['id'],
+            productName: b['product_name'],
+            target: b['target'],
+            completed: b['status'] == 'completed' ? b['target'] : 0,
+            status: _batchStatus(b['status']),
+            startedAt: DateTime.parse(b['started_at']).toLocal(),
+            orderId: b['order_id'],
+          ),
+      ];
+      orders = [
+        for (final o in os)
+          ManagedOrder(
+            id: o['id'],
+            customerName: o['customer'],
+            description: o['description'],
+            quantity: o['quantity'],
+            price: o['price'],
+            deadline: DateTime.parse(o['deadline']).toLocal(),
+            status: _orderStatus(o['status']),
+            batchId: o['batch_id'],
+          ),
+      ];
+    } on Object catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+    }
+    loading = false;
+    _notify();
+  }
+
+  ProductionStatus _batchStatus(String s) => switch (s) {
+    'planned' => ProductionStatus.direncanakan,
+    'in_progress' => ProductionStatus.dikerjakan,
+    'completed' => ProductionStatus.selesai,
+    'cancelled' => ProductionStatus.dibatalkan,
+    _ => throw FormatException('Status batch tidak dikenal: $s'),
   };
-  int _nextBatch = 15;
-  int _nextOrder = 105;
-
-  List<DashboardProduct> get products => _products;
-  List<DashboardMaterial> get materials => _materials;
+  OrderStatus _orderStatus(String s) => switch (s) {
+    'new' => OrderStatus.baru,
+    'in_progress' => OrderStatus.diproses,
+    'ready' => OrderStatus.siap,
+    'completed' => OrderStatus.selesai,
+    'cancelled' => OrderStatus.selesai,
+    _ => throw FormatException('Status pesanan tidak dikenal: $s'),
+  };
   int productStock(String name) =>
-      _productStock[name] ??
-      _products.where((p) => p.name == name).firstOrNull?.stock ??
-      0;
+      products.where((p) => p.name == name).firstOrNull?.stock ?? 0;
   double materialStock(String name) =>
-      _materialStock[name] ??
-      _materials.where((m) => m.name == name).firstOrNull?.stock ??
-      0;
+      materials.where((m) => m.name == name).firstOrNull?.stock ?? 0;
   Map<String, double> recipeFor(String product) =>
       Map.unmodifiable(_recipes[product] ?? const {});
   bool hasEnoughMaterials(String product, int target) =>
+      recipeFor(product).isNotEmpty &&
       recipeFor(product).entries
-          .every((entry) => materialStock(entry.key) >= entry.value * target);
+          .every((e) => materialStock(e.key) >= e.value * target);
+  Future<bool> _save(String path, Object body) async {
+    if (saving) return false;
+    saving = true;
+    error = null;
+    _notify();
+    try {
+      await _repository.request(path, body: body);
+      await load();
+      return error == null;
+    } on Object catch (e) {
+      error = e.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      saving = false;
+      _notify();
+    }
+  }
 
-  bool createBatch({
+  Future<bool> createBatch({
     required String product,
     required int target,
     required DateTime start,
     required String orderId,
-  }) {
-    if (target <= 0) {
-      return false;
-    }
-    batches.insert(
-      0,
-      ManagedBatch(
-        id: 'PROD-${_nextBatch++}',
-        productName: product,
-        target: target,
-        completed: 0,
-        status: ProductionStatus.direncanakan,
-        startedAt: start,
-      ),
-    );
-    if (orderId.isNotEmpty) {
-      final int orderIndex = orders.indexWhere((order) => order.id == orderId);
-      if (orderIndex >= 0) {
-        final ManagedOrder order = orders[orderIndex];
-        orders[orderIndex] = ManagedOrder(
-          id: order.id,
-          customerName: order.customerName,
-          description: order.description,
-          quantity: order.quantity,
-          deadline: order.deadline,
-          status: order.status,
-          price: order.price,
-          batchId: batches.first.id,
-        );
-      }
-    }
-    notifyListeners();
-    return true;
+  }) async {
+    final p = products.where((p) => p.name == product).firstOrNull;
+    if (p == null || target <= 0) return false;
+    return _save('/api/production/batches', {
+      'product_id': p.id,
+      'target': target,
+      'started_at': start.toUtc().toIso8601String(),
+      'order_id': orderId.isEmpty ? null : orderId,
+    });
   }
 
-  bool createOrder({
+  Future<bool> createOrder({
     required String customer,
     required String description,
     required int quantity,
     required int price,
     required DateTime deadline,
-  }) {
-    if (customer.trim().isEmpty ||
-        description.trim().isEmpty ||
-        quantity <= 0 ||
-        price < 0) {
-      return false;
-    }
-    orders.insert(
-      0,
-      ManagedOrder(
-        id: 'ORD-${_nextOrder++}',
-        customerName: customer.trim(),
-        description: description.trim(),
-        quantity: quantity,
-        deadline: deadline,
-        status: OrderStatus.baru,
-        price: price,
-      ),
-    );
-    notifyListeners();
-    return true;
-  }
-
-  bool updateBatchStatus(
+  }) => _save('/api/production/orders', {
+    'customer': customer,
+    'description': description,
+    'quantity': quantity,
+    'price': price,
+    'deadline': deadline.toUtc().toIso8601String(),
+  });
+  Future<bool> updateBatchStatus(
     String id,
     ProductionStatus status, {
     Map<String, double>? manualUsage,
-  }) {
-    final int index = batches.indexWhere((batch) => batch.id == id);
-    if (index < 0) {
-      return false;
-    }
-    final ManagedBatch batch = batches[index];
-    if (status == ProductionStatus.selesai) {
-      final Map<String, double> usage =
-          manualUsage ??
-          {
-            for (final entry in recipeFor(batch.productName).entries)
-              entry.key: entry.value * batch.target,
-          };
-      if (usage.entries.any(
-        (entry) => materialStock(entry.key) < entry.value,
-      )) {
-        return false;
-      }
-      for (final entry in usage.entries) {
-        _materialStock[entry.key] = materialStock(entry.key) - entry.value;
-      }
-      _productStock[batch.productName] =
-          productStock(batch.productName) + batch.target;
-    }
-    batches[index] = ManagedBatch(
-      id: batch.id,
-      productName: batch.productName,
-      target: batch.target,
-      completed: status == ProductionStatus.selesai
-          ? batch.target
-          : batch.completed,
-      status: status,
-      startedAt: batch.startedAt,
-      orderId: batch.orderId,
-    );
-    for (int i = 0; i < orders.length; i++) {
-      if (orders[i].batchId == id && status == ProductionStatus.selesai) {
-        final ManagedOrder order = orders[i];
-        orders[i] = ManagedOrder(
-          id: order.id,
-          customerName: order.customerName,
-          description: order.description,
-          quantity: order.quantity,
-          deadline: order.deadline,
-          status: OrderStatus.siap,
-          price: order.price,
-          batchId: order.batchId,
-        );
-      }
-    }
-    notifyListeners();
-    return true;
-  }
-
-  void updateOrderStatus(String id, OrderStatus status) {
-    final int index = orders.indexWhere((order) => order.id == id);
-    if (index >= 0) {
-      final ManagedOrder order = orders[index];
-      orders[index] = ManagedOrder(
-        id: order.id,
-        customerName: order.customerName,
-        description: order.description,
-        quantity: order.quantity,
-        deadline: order.deadline,
-        status: status,
-        price: order.price,
-        batchId: order.batchId,
-      );
-    }
-    notifyListeners();
-  }
+  }) => _save('/api/production/batches/$id/status', {
+    'status': switch (status) {
+      ProductionStatus.direncanakan => 'planned',
+      ProductionStatus.dikerjakan => 'in_progress',
+      ProductionStatus.selesai => 'completed',
+      ProductionStatus.dibatalkan => 'cancelled',
+    },
+  });
+  Future<bool> updateOrderStatus(String id, OrderStatus status) =>
+      _save('/api/production/orders/$id/status', {
+        'status': switch (status) {
+          OrderStatus.baru => 'new',
+          OrderStatus.diproses => 'in_progress',
+          OrderStatus.siap => 'ready',
+          OrderStatus.selesai => 'completed',
+        },
+      });
 }

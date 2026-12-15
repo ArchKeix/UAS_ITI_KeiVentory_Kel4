@@ -4,20 +4,41 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/kk_card.dart';
 import '../../../../core/widgets/kk_section_header.dart';
+import '../../../inventory/domain/inventory_snapshot.dart';
 import '../../../inventory/domain/inventory_stock.dart';
 import '../../../inventory/presentation/inventory_scope.dart';
 import '../../../dashboard/presentation/dashboard_format.dart';
 import '../../application/reports_controller.dart';
+import '../../data/reports_repository.dart';
 
 class ReportsPage extends StatefulWidget {
-  const ReportsPage({super.key});
+  const ReportsPage({super.key, this.repository});
+
+  /// Dapat diinjeksi pada pengujian; default mengikuti `API_BASE_URL`
+  /// (backend) atau perhitungan dari snapshot lokal.
+  final ReportsRepository? repository;
+
   @override
   State<ReportsPage> createState() => _ReportsPageState();
 }
 
 class _ReportsPageState extends State<ReportsPage> {
   ReportsController? _controller;
+  InventorySnapshot? _snapshot;
   int _tab = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final InventorySnapshot? snapshot = InventoryScope.watch(context).snapshot;
+    if (snapshot == null || identical(snapshot, _snapshot)) return;
+    _controller?.dispose();
+    _snapshot = snapshot;
+    _controller = ReportsController(
+      snapshot: snapshot,
+      repository: widget.repository ?? defaultReportsRepository(),
+    )..load();
+  }
 
   @override
   void dispose() {
@@ -27,15 +48,14 @@ class _ReportsPageState extends State<ReportsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = InventoryScope.watch(context).snapshot;
-    if (snapshot == null) {
+    final ReportsController? controller = _controller;
+    if (controller == null) {
       return const Center(
         child: CircularProgressIndicator(color: AppColors.teal),
       );
     }
-    _controller ??= ReportsController(snapshot: snapshot);
     return AnimatedBuilder(
-      animation: _controller!,
+      animation: controller,
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
           final bool wide = constraints.maxWidth >= 760;
@@ -54,27 +74,75 @@ class _ReportsPageState extends State<ReportsPage> {
                       title: 'Laporan Inventaris',
                       subtitle:
                           'Ringkasan stok, penjualan, bahan baku, dan produksi',
-                      trailing: OutlinedButton.icon(
-                        onPressed: () => _showExport(context),
-                        icon: const Icon(
-                          Icons.file_download_outlined,
-                          size: 18,
-                        ),
-                        label: const Text('Ekspor CSV'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (controller.isRemote)
+                            IconButton(
+                              tooltip: 'Muat ulang laporan',
+                              onPressed: controller.load,
+                              icon: const Icon(
+                                Icons.refresh_rounded,
+                                size: 20,
+                              ),
+                              color: AppColors.teal,
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: () => _showExport(context),
+                            icon: const Icon(
+                              Icons.file_download_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Ekspor CSV'),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
-                    _TabBar(
-                      selected: _tab,
-                      onChanged: (value) => setState(() => _tab = value),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    switch (_tab) {
-                      0 => _StockReport(controller: _controller!),
-                      1 => _SalesReport(controller: _controller!),
-                      2 => _MaterialReport(controller: _controller!),
-                      _ => _ProductionReport(controller: _controller!),
-                    },
+                    if (controller.status == ReportsStatus.error)
+                      KkCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              controller.errorMessage ??
+                                  'Laporan gagal dimuat.',
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton.icon(
+                                onPressed: controller.load,
+                                icon: const Icon(Icons.refresh_rounded),
+                                label: const Text('Coba lagi'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (controller.isLoading)
+                      const Padding(
+                        padding: EdgeInsets.all(AppSpacing.lg),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: AppColors.teal,
+                          ),
+                        ),
+                      )
+                    else ...[
+                      _TabBar(
+                        selected: _tab,
+                        onChanged: (value) => setState(() => _tab = value),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      switch (_tab) {
+                        0 => _StockReport(controller: controller),
+                        1 => _SalesReport(controller: controller),
+                        2 => _MaterialReport(controller: controller),
+                        _ => _ProductionReport(controller: controller),
+                      },
+                    ],
                   ],
                 ),
               ),
@@ -88,7 +156,9 @@ class _ReportsPageState extends State<ReportsPage> {
   void _showExport(BuildContext context) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Laporan CSV siap disiapkan dari data lokal.'),
+        content: Text(
+          'Ekspor CSV/PDF belum tersedia. Data laporan sudah tersimpan di server.',
+        ),
       ),
     );
   }
@@ -316,6 +386,14 @@ class _SalesReport extends StatelessWidget {
               icon: Icons.payments_outlined,
             ),
             _Metric(
+              label: 'Estimasi laba kotor',
+              value: controller.isRemote
+                  ? DashboardFormat.rupiah(controller.grossProfit)
+                  : '—',
+              icon: Icons.savings_outlined,
+              accent: AppColors.forest,
+            ),
+            _Metric(
               label: 'Produk terlaris',
               value: products.isEmpty ? '—' : products.first.key,
               icon: Icons.trending_up_rounded,
@@ -441,11 +519,12 @@ class _MaterialReport extends StatelessWidget {
               dense: true,
             ),
             const SizedBox(height: AppSpacing.md),
-            for (final material in controller.snapshot.materials)
+            for (final MaterialReportRow row in controller.materialRows)
               _MaterialRow(
-                material: material,
-                bought: controller.totalMaterialIn(material.name),
-                used: controller.totalMaterialUsed(material.name),
+                name: row.name,
+                unit: row.unit,
+                bought: row.bought,
+                used: row.used,
               ),
           ],
         ),
@@ -483,11 +562,13 @@ class _MaterialReport extends StatelessWidget {
 
 class _MaterialRow extends StatelessWidget {
   const _MaterialRow({
-    required this.material,
+    required this.name,
+    required this.unit,
     required this.bought,
     required this.used,
   });
-  final DashboardMaterial material;
+  final String name;
+  final String unit;
   final double bought;
   final double used;
   @override
@@ -497,12 +578,12 @@ class _MaterialRow extends StatelessWidget {
       children: [
         Expanded(
           child: Text(
-            material.name,
+            name,
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
         ),
         Text(
-          'Masuk ${bought.toStringAsFixed(1)} · Dipakai ${used.toStringAsFixed(1)} ${material.unit.label}',
+          'Masuk ${bought.toStringAsFixed(1)} · Dipakai ${used.toStringAsFixed(1)} $unit',
           style: Theme.of(context).textTheme.bodySmall
               ?.copyWith(color: AppColors.textMuted),
         ),
@@ -561,6 +642,35 @@ class _ProductionReport extends StatelessWidget {
           ],
         ),
       ),
+      if (controller.productionRows.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.md),
+        KkCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const KkSectionHeader(
+                title: 'Rekap produksi selesai',
+                subtitle: 'Batch dan unit selesai per produk pada periode',
+                dense: true,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              for (final ProductionReportRow row
+                  in controller.productionRows)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(row.productName),
+                  subtitle: Text(
+                    '${row.category} · ${row.batches} batch selesai',
+                  ),
+                  trailing: Text(
+                    '${row.units} pcs',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
     ],
   );
 }

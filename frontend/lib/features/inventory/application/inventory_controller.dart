@@ -313,10 +313,11 @@ class InventoryController extends ChangeNotifier {
     try {
       _snapshot = await repository.load();
       _status = InventoryStatus.ready;
-    } on Object {
+    } on Object catch (error) {
       _status = InventoryStatus.error;
-      _errorMessage =
-          'Data monitoring gagal dimuat. Silakan coba lagi sebentar.';
+      _errorMessage = error is Exception && error.toString().trim().isNotEmpty
+          ? error.toString()
+          : 'Data monitoring gagal dimuat. Silakan coba lagi sebentar.';
     }
     notifyListeners();
   }

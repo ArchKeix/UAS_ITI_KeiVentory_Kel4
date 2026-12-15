@@ -23,9 +23,15 @@ use tower_http::{
 
 mod master_data;
 mod dashboard;
+mod migrations;
 mod monitoring;
 mod notifications;
 mod reports;
+mod production;
+#[cfg(test)]
+mod production_tests;
+#[cfg(test)]
+mod reports_tests;
 pub(crate) use master_data::routes as master_data_routes;
 
 #[derive(Clone)]
@@ -100,6 +106,8 @@ async fn run() -> anyhow_free::Result<()> {
     let conn = db.connect()?;
     conn.execute("CREATE TABLE IF NOT EXISTS keikaicraft_users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, display_name TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'Pemilik')", ()).await?;
     master_data::migrate(&conn).await?;
+    production::migrate(&conn).await?;
+    migrations::migrate(&conn).await?;
     let state = AppState {
         db,
         jwt_secret: Arc::new(jwt_secret),
@@ -128,6 +136,7 @@ async fn run() -> anyhow_free::Result<()> {
         .merge(monitoring::routes())
         .merge(notifications::routes())
         .merge(reports::routes())
+        .merge(production::routes())
         .layer(cors.allow_methods(Any).allow_headers(Any))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
@@ -147,6 +156,50 @@ pub(crate) fn db_error() -> ApiError {
         StatusCode::INTERNAL_SERVER_ERROR,
         "Terjadi kesalahan server.",
     )
+}
+
+/// Nilai sel apa adanya, aman untuk kolom NULL/REAL/INTEGER.
+///
+/// `Row::get::<T>` di libsql memicu panic untuk tipe yang tidak cocok
+/// (mis. `get::<i64>` pada hasil SUM bertipe REAL), jadi pembacaan endpoint
+/// memakai helper ini.
+pub(crate) fn cell(row: &libsql::Row, index: i32) -> serde_json::Value {
+    match row.get_value(index) {
+        Ok(libsql::Value::Integer(n)) => serde_json::json!(n),
+        Ok(libsql::Value::Real(n)) => serde_json::json!(n),
+        Ok(libsql::Value::Text(t)) => serde_json::json!(t),
+        _ => serde_json::Value::Null,
+    }
+}
+
+pub(crate) fn number_at(row: &libsql::Row, index: i32) -> f64 {
+    match row.get_value(index) {
+        Ok(libsql::Value::Integer(n)) => n as f64,
+        Ok(libsql::Value::Real(n)) => n,
+        _ => 0.0,
+    }
+}
+
+pub(crate) fn int_at(row: &libsql::Row, index: i32) -> i64 {
+    number_at(row, index).round() as i64
+}
+
+pub(crate) fn text_at(row: &libsql::Row, index: i32) -> String {
+    match row.get_value(index) {
+        Ok(libsql::Value::Text(t)) => t,
+        Ok(libsql::Value::Integer(n)) => n.to_string(),
+        Ok(libsql::Value::Real(n)) => n.to_string(),
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn optional_text_at(row: &libsql::Row, index: i32) -> Option<String> {
+    match row.get_value(index) {
+        Ok(libsql::Value::Text(t)) => Some(t),
+        Ok(libsql::Value::Integer(n)) => Some(n.to_string()),
+        Ok(libsql::Value::Real(n)) => Some(n.to_string()),
+        _ => None,
+    }
 }
 fn unauthorized() -> ApiError {
     ApiError(

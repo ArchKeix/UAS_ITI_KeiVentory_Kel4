@@ -49,10 +49,11 @@ class DashboardController extends ChangeNotifier {
     try {
       _data = await repository.loadDashboard();
       _status = DashboardStatus.ready;
-    } catch (_) {
+    } on Object catch (error) {
       _status = DashboardStatus.error;
-      _errorMessage =
-          'Data dashboard gagal dimuat. Silakan coba lagi sebentar.';
+      _errorMessage = error is Exception && error.toString().trim().isNotEmpty
+          ? error.toString()
+          : 'Data dashboard gagal dimuat. Silakan coba lagi sebentar.';
     }
     notifyListeners();
   }

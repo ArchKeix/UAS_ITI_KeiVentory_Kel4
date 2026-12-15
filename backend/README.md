@@ -6,6 +6,15 @@ Backend autentikasi single-user: Axum + Turso/libSQL, JWT bearer token, password
 
 Simpan di `.env` pada root proyek (jangan commit file ini): `DATABASE_URL`, `DATABASE_TOKEN`, `JWT_SECRET` (minimal 32 karakter acak), `ACCESS_TOKEN_MINUTES` (opsional, default 120), dan `CORS_ORIGINS` (comma-separated origin; `*` untuk semua saat pengembangan). Backend membaca file tersebut ketika dijalankan dari root proyek.
 
+## Skema database
+
+Skema dibuat dan dimigrasikan otomatis oleh backend saat start
+(`src/migrations.rs`, idempoten). Tidak ada lagi berkas SQL yang perlu
+dijalankan manual: tabel `master_*`, `stock_movements`, `master_sales`,
+`app_batches`/`app_orders`, tabel riwayat (`sales`, `production_batches`,
+`custom_orders`, `notifications`, `notification_settings`), index, dan seluruh
+view `v_dashboard_*`/`v_monitoring_*`/`v_report_*` disiapkan di sana.
+
 ## Siapkan akun tunggal
 
 ```sh

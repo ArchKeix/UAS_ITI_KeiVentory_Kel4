@@ -1,0 +1,179 @@
+import '../../../core/data/api_client.dart';
+import '../../../core/data/api_config.dart';
+
+/// Satu baris laporan pembelian/pemakaian bahan.
+class MaterialReportRow {
+  const MaterialReportRow({
+    required this.name,
+    required this.unit,
+    required this.bought,
+    required this.used,
+  });
+
+  final String name;
+  final String unit;
+
+  /// Total bahan masuk pada periode.
+  final double bought;
+
+  /// Total bahan terpakai (produksi + koreksi keluar) pada periode.
+  final double used;
+}
+
+/// Ringkasan penjualan satu periode dari backend.
+class SalesReportSummary {
+  const SalesReportSummary({
+    required this.totalPcs,
+    required this.totalOmzet,
+    required this.totalHpp,
+    required this.grossProfit,
+    required this.byCategory,
+    required this.bestSellers,
+  });
+
+  final int totalPcs;
+  final int totalOmzet;
+  final int totalHpp;
+  final int grossProfit;
+
+  /// Unit terjual per kategori.
+  final Map<String, int> byCategory;
+
+  /// Unit terjual per produk, urut dari terlaris.
+  final Map<String, int> bestSellers;
+}
+
+/// Satu baris laporan produksi per produk.
+class ProductionReportRow {
+  const ProductionReportRow({
+    required this.productName,
+    required this.category,
+    required this.batches,
+    required this.units,
+  });
+
+  final String productName;
+  final String category;
+  final int batches;
+  final int units;
+}
+
+/// Data laporan satu periode (stok, penjualan, bahan, produksi).
+class ReportsBundle {
+  const ReportsBundle({
+    required this.productStock,
+    required this.materialStock,
+    required this.sales,
+    required this.materials,
+    required this.productions,
+  });
+
+  final int productStock;
+  final double materialStock;
+  final SalesReportSummary sales;
+  final List<MaterialReportRow> materials;
+  final List<ProductionReportRow> productions;
+}
+
+/// Sumber data laporan.
+abstract interface class ReportsRepository {
+  Future<ReportsBundle> load({required DateTime start, required DateTime end});
+}
+
+/// Repository default sesuai konfigurasi build; `null` berarti laporan dihitung
+/// dari snapshot inventaris lokal.
+ReportsRepository? defaultReportsRepository() {
+  if (hasApiBaseUrl) {
+    return ApiReportsRepository(client: ApiClient(baseUrl: kApiBaseUrl));
+  }
+  return null;
+}
+
+/// Laporan dari backend Rust: query agregasi dijalankan pada database Turso.
+class ApiReportsRepository implements ReportsRepository {
+  ApiReportsRepository({required this.client});
+
+  final ApiClient client;
+
+  @override
+  Future<ReportsBundle> load({
+    required DateTime start,
+    required DateTime end,
+  }) async {
+    final String period = 'start_date=${_day(start)}&end_date=${_day(end)}';
+    final List<dynamic> stock =
+        await client.get('/api/reports/stock') as List<dynamic>;
+    final Map<String, dynamic> sales =
+        await client.get('/api/reports/sales?$period') as Map<String, dynamic>;
+    final List<dynamic> materials =
+        await client.get('/api/reports/materials?$period') as List<dynamic>;
+    final List<dynamic> productions =
+        await client.get('/api/reports/productions?$period') as List<dynamic>;
+
+    int productStock = 0;
+    double materialStock = 0;
+    for (final dynamic raw in stock) {
+      final Map<String, dynamic> row = raw as Map<String, dynamic>;
+      if ('${row['item_type']}' == 'product') {
+        productStock += _int(row['stok_saat_ini']);
+      } else {
+        materialStock += _double(row['stok_saat_ini']);
+      }
+    }
+
+    return ReportsBundle(
+      productStock: productStock,
+      materialStock: materialStock,
+      sales: SalesReportSummary(
+        totalPcs: _int(sales['total_pcs']),
+        totalOmzet: _int(sales['total_omzet']),
+        totalHpp: _int(sales['total_hpp']),
+        grossProfit: _int(sales['estimasi_laba_kotor']),
+        byCategory: <String, int>{
+          for (final dynamic raw
+              in (sales['by_category'] as List<dynamic>? ?? const <dynamic>[]))
+            '${(raw as Map<String, dynamic>)['category']}': _int(
+              raw['total_pcs'],
+            ),
+        },
+        bestSellers: <String, int>{
+          for (final dynamic raw
+              in (sales['best_sellers'] as List<dynamic>? ?? const <dynamic>[]))
+            '${(raw as Map<String, dynamic>)['name']}': _int(raw['total_pcs']),
+        },
+      ),
+      materials: <MaterialReportRow>[
+        for (final dynamic raw in materials)
+          _materialRow(raw as Map<String, dynamic>),
+      ],
+      productions: <ProductionReportRow>[
+        for (final dynamic raw in productions)
+          ProductionReportRow(
+            productName: '${(raw as Map<String, dynamic>)['name']}',
+            category: '${raw['category'] ?? '—'}',
+            batches: _int(raw['jumlah_batch_selesai']),
+            units: _int(raw['total_unit_dihasilkan']),
+          ),
+      ],
+    );
+  }
+
+  MaterialReportRow _materialRow(Map<String, dynamic> e) => MaterialReportRow(
+    name: '${e['name']}',
+    unit: '${e['unit']}',
+    bought: _double(e['total_pembelian']),
+    used:
+        _double(e['total_pemakaian_produksi']) +
+        _double(e['total_koreksi_keluar']),
+  );
+
+  static String _day(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
+  static int _int(Object? value) => value is num ? value.toInt() : 0;
+
+  static double _double(Object? value) =>
+      value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+}

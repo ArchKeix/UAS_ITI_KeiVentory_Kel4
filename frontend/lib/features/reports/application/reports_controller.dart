@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import '../../dashboard/domain/dashboard_data.dart';
 import '../../inventory/domain/inventory_snapshot.dart';
 import '../../inventory/domain/inventory_stock.dart';
+import '../data/reports_repository.dart';
 
 enum ReportPeriod {
   harian('Harian', 1),
@@ -13,45 +15,90 @@ enum ReportPeriod {
   final int days;
 }
 
+/// Status pemuatan laporan API.
+enum ReportsStatus { idle, loading, ready, error }
+
+/// State holder Laporan.
+///
+/// Tanpa [repository] seluruh angka dihitung dari [snapshot] (mode lokal).
+/// Dengan [repository] angka penjualan, bahan, dan produksi diambil dari
+/// endpoint laporan backend untuk periode yang dipilih, sedangkan daftar stok
+/// yang perlu perhatian tetap berasal dari snapshot yang sama dengan Monitoring.
 class ReportsController extends ChangeNotifier {
-  ReportsController({required this.snapshot});
+  ReportsController({required this.snapshot, this.repository});
+
   final InventorySnapshot snapshot;
+  final ReportsRepository? repository;
+
   ReportPeriod _period = ReportPeriod.mingguan;
+  ReportsStatus _status = ReportsStatus.idle;
+  String? _errorMessage;
+  ReportsBundle? _bundle;
 
   ReportPeriod get period => _period;
+  ReportsStatus get status => _status;
+  String? get errorMessage => _errorMessage;
+  bool get isLoading => _status == ReportsStatus.loading;
+
+  /// `true` bila laporan dihitung dari backend.
+  bool get isRemote => repository != null;
+
+  /// Rentang tanggal laporan yang sedang dipilih (inklusif).
+  DateTime get rangeStart =>
+      snapshot.updateTime.subtract(Duration(days: _period.days - 1));
+
+  DateTime get rangeEnd => snapshot.updateTime;
+
   void setPeriod(ReportPeriod value) {
     if (_period == value) return;
     _period = value;
     notifyListeners();
+    if (repository != null) load();
   }
 
+  /// Memuat ulang data laporan dari backend untuk periode aktif.
+  Future<void> load() async {
+    final ReportsRepository? repository = this.repository;
+    if (repository == null) return;
+    _status = ReportsStatus.loading;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      _bundle = await repository.load(start: rangeStart, end: rangeEnd);
+      _status = ReportsStatus.ready;
+    } on Object catch (error) {
+      _status = ReportsStatus.error;
+      _errorMessage = error is Exception && error.toString().isNotEmpty
+          ? error.toString()
+          : 'Laporan gagal dimuat. Silakan coba lagi.';
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------- Penjualan
+
   List<SalesPoint> get salesPoints {
-    final DateTime start = snapshot.updateTime.subtract(
-      Duration(days: _period.days - 1),
-    );
+    final DateTime start = rangeStart;
     return snapshot.salesTrend
         .where((point) => !point.date.isBefore(start))
         .toList();
   }
 
-  int get salesUnits => salesPoints.fold(0, (sum, point) => sum + point.units);
+  int get salesUnits =>
+      _bundle?.sales.totalPcs ??
+      salesPoints.fold(0, (sum, point) => sum + point.units);
+
   int get salesRevenue =>
+      _bundle?.sales.totalOmzet ??
       salesPoints.fold(0, (sum, point) => sum + point.revenue);
-  int get totalProductStock =>
-      snapshot.products.fold(0, (sum, product) => sum + product.stock);
-  double get totalMaterialStock =>
-      snapshot.materials.fold(0, (sum, material) => sum + material.stock);
-  List<DashboardProduct> get attentionProducts =>
-      snapshot.products.where((item) => item.needsAttention).toList();
-  List<DashboardMaterial> get attentionMaterials =>
-      snapshot.materials.where((item) => item.needsAttention).toList();
-  int get completedBatches =>
-      snapshot.production.where((batch) => batch.isDone).length;
-  int get completedUnits =>
-      snapshot.production.fold(0, (sum, batch) => sum + batch.completed);
+
+  /// Estimasi laba kotor (omzet − HPP). Hanya dihitung backend.
+  int get grossProfit => _bundle?.sales.grossProfit ?? 0;
 
   Map<String, int> get salesByProduct {
-    final Map<String, int> result = {};
+    final Map<String, int>? remote = _bundle?.sales.bestSellers;
+    if (remote != null) return remote;
+    final Map<String, int> result = <String, int>{};
     for (final movement in snapshot.stockHistory) {
       if (movement.type == StockMovementType.penjualan) {
         result[movement.item] =
@@ -62,12 +109,47 @@ class ReportsController extends ChangeNotifier {
   }
 
   Map<String, int> get salesByCategory {
-    final Map<String, int> result = {};
+    final Map<String, int>? remote = _bundle?.sales.byCategory;
+    if (remote != null) return remote;
+    final Map<String, int> result = <String, int>{};
     for (final product in snapshot.products) {
       final int units = salesByProduct[product.name] ?? 0;
       result[product.category] = (result[product.category] ?? 0) + units;
     }
     return result;
+  }
+
+  // ------------------------------------------------------------------ Stok
+
+  int get totalProductStock =>
+      _bundle?.productStock ??
+      snapshot.products.fold(0, (sum, product) => sum + product.stock);
+
+  double get totalMaterialStock =>
+      _bundle?.materialStock ??
+      snapshot.materials.fold(0, (sum, material) => sum + material.stock);
+
+  List<DashboardProduct> get attentionProducts =>
+      snapshot.products.where((item) => item.needsAttention).toList();
+
+  List<DashboardMaterial> get attentionMaterials =>
+      snapshot.materials.where((item) => item.needsAttention).toList();
+
+  // ------------------------------------------------------------ Bahan baku
+
+  /// Ringkasan pembelian & pemakaian per bahan pada periode aktif.
+  List<MaterialReportRow> get materialRows {
+    final List<MaterialReportRow>? remote = _bundle?.materials;
+    if (remote != null) return remote;
+    return <MaterialReportRow>[
+      for (final DashboardMaterial material in snapshot.materials)
+        MaterialReportRow(
+          name: material.name,
+          unit: material.unit.label,
+          bought: totalMaterialIn(material.name),
+          used: totalMaterialUsed(material.name),
+        ),
+    ];
   }
 
   List<StockMovement> get materialHistory => snapshot.stockHistory
@@ -87,4 +169,22 @@ class ReportsController extends ChangeNotifier {
             movement.item == item && movement.type == StockMovementType.keluar,
       )
       .fold(0, (sum, movement) => sum + movement.magnitude);
+
+  // -------------------------------------------------------------- Produksi
+
+  int get completedBatches {
+    final List<ProductionReportRow>? rows = _bundle?.productions;
+    if (rows != null) return rows.fold(0, (sum, row) => sum + row.batches);
+    return snapshot.production.where((batch) => batch.isDone).length;
+  }
+
+  int get completedUnits {
+    final List<ProductionReportRow>? rows = _bundle?.productions;
+    if (rows != null) return rows.fold(0, (sum, row) => sum + row.units);
+    return snapshot.production.fold(0, (sum, batch) => sum + batch.completed);
+  }
+
+  /// Rekap produksi selesai per produk dari backend.
+  List<ProductionReportRow> get productionRows =>
+      _bundle?.productions ?? const <ProductionReportRow>[];
 }

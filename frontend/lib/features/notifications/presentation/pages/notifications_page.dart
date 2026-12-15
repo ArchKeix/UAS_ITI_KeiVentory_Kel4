@@ -7,10 +7,15 @@ import '../../../../core/widgets/kk_card.dart';
 import '../../../../core/widgets/kk_section_header.dart';
 import '../../../inventory/presentation/inventory_scope.dart';
 import '../../application/notification_controller.dart';
+import '../../data/notification_repository.dart';
 import '../../domain/inventory_notification.dart';
 
 class NotificationsPage extends StatefulWidget {
-  const NotificationsPage({super.key});
+  const NotificationsPage({super.key, this.repository});
+
+  /// Dapat diinjeksi pada pengujian; default mengikuti `API_BASE_URL`
+  /// (backend) atau snapshot lokal.
+  final NotificationRepository? repository;
 
   @override
   State<NotificationsPage> createState() => _NotificationsPageState();
@@ -21,6 +26,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
   bool _showUnreadOnly = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_controller != null) return;
+    final NotificationRepository? repository =
+        widget.repository ??
+        defaultNotificationRepository(
+          snapshot: InventoryScope.watch(context).snapshot,
+        );
+    if (repository == null) return;
+    _controller = NotificationController(repository: repository)..load();
+  }
+
+  @override
   void dispose() {
     _controller?.dispose();
     super.dispose();
@@ -28,16 +46,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = InventoryScope.watch(context).snapshot;
-    if (snapshot == null) {
-      return const Center(child: CircularProgressIndicator(color: AppColors.teal));
+    final NotificationController? controller = _controller;
+    if (controller == null) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.teal),
+      );
     }
-    _controller ??= NotificationController(snapshot: snapshot);
     return AnimatedBuilder(
-      animation: _controller!,
+      animation: controller,
       builder: (context, _) {
-        final controller = _controller!;
-        final items = controller.notifications.where((item) => !_showUnreadOnly || !item.isRead).toList();
+        final items = controller.notifications
+            .where((item) => !_showUnreadOnly || !item.isRead)
+            .toList();
         return LayoutBuilder(
           builder: (context, constraints) {
             final wide = constraints.maxWidth >= 760;
@@ -52,7 +72,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
                       KkSectionHeader(
                         title: 'Pusat Notifikasi',
                         subtitle: 'Pantau stok dan pengingat operasional',
-                        trailing: _UnreadBadge(count: controller.unreadCount),
+                        trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Muat ulang notifikasi',
+                            onPressed: () => controller.load(),
+                            icon: const Icon(Icons.refresh_rounded, size: 20),
+                            color: AppColors.teal,
+                          ),
+                          _UnreadBadge(count: controller.unreadCount),
+                        ],
+                      ),
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       _NotificationControls(
@@ -63,7 +94,17 @@ class _NotificationsPageState extends State<NotificationsPage> {
                         onTypeChanged: controller.toggleType,
                       ),
                       const SizedBox(height: AppSpacing.md),
-                      if (items.isEmpty)
+                      if (controller.status == NotificationStatus.error)
+                        KkCard(
+                          child: EmptyState(
+                            icon: Icons.cloud_off_rounded,
+                            title: 'Notifikasi gagal dimuat',
+                            message:
+                                controller.errorMessage ??
+                                'Periksa koneksi lalu coba lagi.',
+                          ),
+                        )
+                      else if (items.isEmpty)
                         const KkCard(child: EmptyState(
                           icon: Icons.notifications_off_outlined,
                           title: 'Tidak ada notifikasi',
@@ -73,9 +114,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
                         for (final item in items) ...[
                           _NotificationTile(
                             notification: item,
-                            onTap: () => item.isRead
-                                ? controller.markUnread(item.id)
-                                : controller.markRead(item.id),
+                            onTap: () {
+                              if (item.isRead) {
+                                controller.markUnread(item.id);
+                              } else {
+                                controller.markRead(item.id);
+                              }
+                            },
                           ),
                           const SizedBox(height: AppSpacing.sm),
                         ],

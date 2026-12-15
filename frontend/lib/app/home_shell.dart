@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_spacing.dart';
 import '../core/widgets/kk_logo.dart';
+import '../core/data/api_config.dart';
 import '../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../features/inventory/application/inventory_controller.dart';
 import '../features/inventory/data/inventory_repository.dart';
@@ -26,7 +27,7 @@ class HomeShell extends StatefulWidget {
     this.initialDestination = HomeDestination.beranda,
   });
 
-  /// Dapat diinjeksi pada pengujian; default memakai data lokal.
+  /// Dapat diinjeksi pada pengujian; default mengikuti `API_BASE_URL`.
   final InventoryController? inventoryController;
 
   final HomeDestination initialDestination;
@@ -38,9 +39,12 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   late final InventoryController _inventory =
       widget.inventoryController ??
-      InventoryController(repository: LocalInventoryRepository());
+      InventoryController(repository: defaultInventoryRepository());
 
   late HomeDestination _destination = widget.initialDestination;
+
+  /// Dinaikkan setiap data berpeluang berubah, agar Beranda memuat ulang.
+  int _refreshToken = 0;
 
   @override
   void initState() {
@@ -60,7 +64,16 @@ class _HomeShellState extends State<HomeShell> {
 
   void _select(HomeDestination destination) {
     if (destination == _destination) return;
-    setState(() => _destination = destination);
+    // Layar pencatatan/produksi/Data Master mengubah data di backend, jadi
+    // Beranda dan Monitoring dimuat ulang saat berpindah dari sana.
+    final bool stale = _destination == HomeDestination.stockEntry ||
+        _destination == HomeDestination.productionOrders ||
+        _destination == HomeDestination.masterData;
+    setState(() {
+      _destination = destination;
+      if (stale) _refreshToken++;
+    });
+    if (stale) _inventory.load();
   }
 
   @override
@@ -76,6 +89,10 @@ class _HomeShellState extends State<HomeShell> {
             children: <Widget>[
               DashboardPage(
                 onOpenMonitoring: () => _select(HomeDestination.monitoring),
+                onOpenStockEntry: () => _select(HomeDestination.stockEntry),
+                onOpenProduction: () =>
+                    _select(HomeDestination.productionOrders),
+                refreshToken: _refreshToken,
               ),
               MonitoringPage(
                 key: const ValueKey<String>('monitoring'),
@@ -216,7 +233,7 @@ class _SideNav extends StatelessWidget {
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: Text(
-                    'Data demo lokal',
+                    hasApiBaseUrl ? 'Terhubung ke server' : 'Data demo lokal',
                     style: text.bodySmall?.copyWith(
                       color: AppColors.textMuted,
                       fontSize: 11,
