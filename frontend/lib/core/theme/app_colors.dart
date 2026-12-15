@@ -30,6 +30,12 @@ abstract final class AppColors {
   /// Warna galat (pesan validasi).
   static const Color danger = Color(0xFFB3261E);
 
+  /// Stok bertambah — hijau tua yang tegas: 6.62:1 di putih, 5.82:1 di sage.
+  ///
+  /// Dipakai khusus angka/ikon kenaikan stok agar mudah dibedakan dari
+  /// penurunan (forest) tanpa bergantung pada warna saja (ada tanda + dan chip).
+  static const Color success = Color(0xFF0E6B34);
+
   /// Latar input form.
   static const Color inputBackground = white;
 

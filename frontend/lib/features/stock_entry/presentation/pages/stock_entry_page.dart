@@ -949,7 +949,7 @@ class _HistoryTile extends StatelessWidget {
         record.action == StockEntryAction.bahanMasuk ||
         (record.action == StockEntryAction.stockOpname &&
             record.stockAfter >= record.stockBefore);
-    final Color color = positive ? AppColors.tealText : AppColors.forest;
+    final Color color = positive ? AppColors.success : AppColors.forest;
     final double change = record.action == StockEntryAction.stockOpname
         ? (record.stockAfter - record.stockBefore).abs()
         : record.quantity;
@@ -967,7 +967,7 @@ class _HistoryTile extends StatelessWidget {
             height: 36,
             decoration: BoxDecoration(
               color: positive
-                  ? AppColors.lime.withValues(alpha: 0.28)
+                  ? AppColors.lime.withValues(alpha: 0.32)
                   : AppColors.sage,
               borderRadius: BorderRadius.circular(11),
             ),
@@ -1016,13 +1016,25 @@ class _HistoryTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  '${positive ? '+' : '−'}${_quantity(change)} ${record.unit}',
-                  maxLines: 1,
-                  style: text.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                    fontFeatures: tabular,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: positive
+                        ? AppColors.lime.withValues(alpha: 0.32)
+                        : null,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    '${positive ? '+' : '−'}${_quantity(change)} ${record.unit}',
+                    maxLines: 1,
+                    style: text.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                      fontFeatures: tabular,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 1),
