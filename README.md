@@ -74,11 +74,13 @@ Android Emulator yang mengakses backend di komputer host dapat memakai `http://1
 
 ### Mengunduh APK yang sudah tersedia di repositori
 
-Jika proyek ini diunduh sebagai ZIP atau di-clone, APK hasil build yang tersedia berada di:
+APK hasil build yang tersedia berada di:
 
 [`app-release.zip`](app-release.zip)
 
-Buka tautan tersebut di GitHub untuk mengunduh bila berkas build memang disertakan pada salinan repositori. Jika tautannya tidak tersedia (folder `build/` biasanya tidak disimpan di Git), buat APK sendiri dengan langkah berikut. APK ini tidak otomatis mencakup atau menjalankan backend.
+Buka tautan tersebut di GitHub untuk mengunduh aplikasinya.
+
+Apabila anda ingin membuat APK sendiri, ikuti langkah dibawah. APK ini tidak otomatis mencakup atau menjalankan backend.
 
 ### Membuat APK dari source
 
