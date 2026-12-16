@@ -76,7 +76,7 @@ Android Emulator yang mengakses backend di komputer host dapat memakai `http://1
 
 Jika proyek ini diunduh sebagai ZIP atau di-clone, APK hasil build yang tersedia berada di:
 
-[`frontend/build/app/outputs/flutter-apk/app-release.apk`](frontend/build/app/outputs/flutter-apk/app-release.apk)
+[`app-release.zip`](app-release.zip)
 
 Buka tautan tersebut di GitHub untuk mengunduh bila berkas build memang disertakan pada salinan repositori. Jika tautannya tidak tersedia (folder `build/` biasanya tidak disimpan di Git), buat APK sendiri dengan langkah berikut. APK ini tidak otomatis mencakup atau menjalankan backend.
 
