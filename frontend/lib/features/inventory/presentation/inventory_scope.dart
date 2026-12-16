@@ -28,4 +28,15 @@ class InventoryScope extends InheritedNotifier<InventoryController> {
     assert(scope != null, 'InventoryScope tidak ditemukan di widget tree.');
     return scope!.notifier!;
   }
+
+  /// Versi [read] yang mengembalikan `null` bila scope tidak terpasang.
+  static InventoryController? maybeRead(BuildContext context) => context
+      .getInheritedWidgetOfExactType<InventoryScope>()
+      ?.notifier;
+
+  /// Versi [watch] yang mengembalikan `null` bila scope tidak terpasang
+  /// (mis. pada pengujian satu halaman).
+  static InventoryController? maybeWatch(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<InventoryScope>()
+      ?.notifier;
 }

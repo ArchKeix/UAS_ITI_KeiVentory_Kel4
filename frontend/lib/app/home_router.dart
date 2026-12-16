@@ -4,6 +4,10 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Alamat pada URL membuat halaman yang sedang dibuka tetap sama setelah
 /// halaman web dimuat ulang atau tautannya dibagikan.
+///
+/// Sidebar hanya memuat empat tujuan ini. Pencatatan stok dan produksi/pesanan
+/// bukan menu tersendiri: keduanya menjadi tab di dalam Data Master, sehingga
+/// tetap dapat dibuka dari Beranda (aksi cepat) maupun dari Data Master.
 enum HomeDestination {
   beranda(
     'Beranda',
@@ -17,12 +21,6 @@ enum HomeDestination {
     Icons.monitor_heart_outlined,
     Icons.monitor_heart_rounded,
   ),
-  notifications(
-    'Notifikasi',
-    'notifikasi',
-    Icons.notifications_none_rounded,
-    Icons.notifications_rounded,
-  ),
   reports(
     'Laporan',
     'laporan',
@@ -34,18 +32,6 @@ enum HomeDestination {
     'data-master',
     Icons.dataset_outlined,
     Icons.dataset_rounded,
-  ),
-  stockEntry(
-    'Catat Stok',
-    'catat-stok',
-    Icons.add_box_outlined,
-    Icons.add_box_rounded,
-  ),
-  productionOrders(
-    'Produksi & Pesanan',
-    'produksi',
-    Icons.precision_manufacturing_outlined,
-    Icons.precision_manufacturing_rounded,
   );
 
   const HomeDestination(this.label, this.slug, this.icon, this.activeIcon);
@@ -60,6 +46,17 @@ enum HomeDestination {
 
   /// Alamat halaman ini di aplikasi.
   Uri get uri => Uri(path: '/$slug');
+
+  /// Alamat lama yang tidak lagi menjadi menu sendiri, dipetakan ke tujuan
+  /// barunya agar tautan lama tetap membuka halaman yang masuk akal.
+  static const Map<String, String> _legacySlugs = <String, String>{
+    'notifikasi': 'beranda',
+    'notifications': 'beranda',
+    'catat-stok': 'data-master',
+    'stock-entry': 'data-master',
+    'produksi': 'data-master',
+    'production': 'data-master',
+  };
 
   /// Halaman yang dituju [uri].
   ///
@@ -77,8 +74,9 @@ enum HomeDestination {
 
     for (final String segment in segments.reversed) {
       final String candidate = Uri.decodeComponent(segment).toLowerCase();
+      final String resolved = _legacySlugs[candidate] ?? candidate;
       for (final HomeDestination destination in HomeDestination.values) {
-        if (destination.slug == candidate) return destination;
+        if (destination.slug == resolved) return destination;
       }
     }
     return fallback;

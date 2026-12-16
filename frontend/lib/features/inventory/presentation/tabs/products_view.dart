@@ -43,15 +43,14 @@ class _ProductsViewState extends State<ProductsView> {
     super.dispose();
   }
 
-  /// Produk yang sedang ditampilkan di panel detail (pilihan pengguna, atau
-  /// item pertama dari hasil filter bila belum ada pilihan).
+  /// Produk yang sedang ditampilkan di panel detail. Tidak memilih otomatis
+  /// item pertama agar detail baru muncul setelah pengguna mengetuk produk.
   DashboardProduct? get _selected {
     final List<DashboardProduct> products = widget.controller.visibleProducts;
-    if (products.isEmpty) return null;
     for (final DashboardProduct p in products) {
       if (p.id == _selectedId) return p;
     }
-    return products.first;
+    return null;
   }
 
   @override
@@ -92,7 +91,9 @@ class _ProductsViewState extends State<ProductsView> {
                   s: controller.productCount(s),
               },
             ),
-            statusSelected: StockStatusFilters.selected(controller.productStatus),
+            statusSelected: StockStatusFilters.selected(
+              controller.productStatus,
+            ),
             onStatusChanged: (choice) {
               controller.setProductStatus(
                 choice.value == StockStatusFilters.allValue
@@ -105,8 +106,7 @@ class _ProductsViewState extends State<ProductsView> {
             },
             categoryChoices: <KkChoice>[
               for (final String category
-                  in controller.snapshot?.productCategories ??
-                      const <String>[])
+                  in controller.snapshot?.productCategories ?? const <String>[])
                 KkChoice(value: category, label: category),
             ],
             categoryValue: controller.productCategory,
@@ -156,12 +156,12 @@ class _ProductsViewState extends State<ProductsView> {
                   'pcs',
                 ),
                 status: products[i].status,
-                fillRatio:
-                    products[i].minStock == 0
-                        ? (products[i].stock > 0 ? 1 : 0)
-                        : (products[i].stock /
-                                  (products[i].minStock * 2))
-                              .clamp(0.0, 1.0),
+                fillRatio: products[i].minStock == 0
+                    ? (products[i].stock > 0 ? 1 : 0)
+                    : (products[i].stock / (products[i].minStock * 2)).clamp(
+                        0.0,
+                        1.0,
+                      ),
                 icon: Icons.shopping_bag_outlined,
                 selected: products[i].id == selected?.id,
                 onTap: () => setState(() => _selectedId = products[i].id),
@@ -173,69 +173,28 @@ class _ProductsViewState extends State<ProductsView> {
       ),
     );
 
-    final Widget detail = _ProductDetail(product: selected);
+    final bool compact = MediaQuery.sizeOf(context).width < 1080;
+    final Widget detail = selected == null
+        ? const SizedBox.shrink()
+        : _ProductDetail(product: selected);
+
+    if (compact) {
+      return selected == null
+          ? listCard
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                listCard,
+                const SizedBox(height: AppSpacing.md),
+                detail,
+              ],
+            );
+    }
 
     return KkMasterDetailLayout(
       primary: listCard,
       secondary: detail,
-      compactSecondary: selected == null
-          ? null
-          : _CompactSummary(
-              label: selected.name,
-              value: DashboardFormat.rupiah(selected.stockValue),
-              caption: 'Nilai stok ${selected.stock} pcs',
-            ),
-    );
-  }
-}
-
-class _CompactSummary extends StatelessWidget {
-  const _CompactSummary({
-    required this.label,
-    required this.value,
-    required this.caption,
-  });
-
-  final String label;
-  final String value;
-  final String caption;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    return KkCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppColors.sage,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: const Icon(Icons.insights_rounded, color: AppColors.teal, size: 18),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                ),
-                Text(
-                  '$value · $caption',
-                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      compactSecondary: null,
     );
   }
 }
@@ -299,16 +258,14 @@ class _ProductDetail extends StatelessWidget {
                   children: [
                     Text(
                       p.name,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       'Kategori ${p.category}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.textMuted,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: AppColors.textMuted),
                     ),
                   ],
                 ),
@@ -331,7 +288,10 @@ class _ProductDetail extends StatelessWidget {
             icon: Icons.info_outline_rounded,
             rows: <InfoRow>[
               InfoRow(label: 'Kode produk', value: p.id),
-              InfoRow(label: 'Harga jual', value: DashboardFormat.rupiah(p.price)),
+              InfoRow(
+                label: 'Harga jual',
+                value: DashboardFormat.rupiah(p.price),
+              ),
               InfoRow(
                 label: 'Nilai stok',
                 value: DashboardFormat.rupiah(p.stockValue),
@@ -339,7 +299,8 @@ class _ProductDetail extends StatelessWidget {
               ),
               InfoRow(
                 label: 'Lokasi rak',
-                value: 'Rak ${p.category.substring(0, 1).toUpperCase()} – ${p.category}',
+                value:
+                    'Rak ${p.category.substring(0, 1).toUpperCase()} – ${p.category}',
                 muted: true,
               ),
             ],
@@ -361,10 +322,12 @@ class _StatusExplanation extends StatelessWidget {
   Widget build(BuildContext context) {
     final String message = switch (status) {
       StockStatus.aman => 'Stok di atas batas minimum. Tidak perlu tindakan.',
-      StockStatus.menipis => 'Stok sudah mencapai/mendekati batas minimum — '
-          'pertimbangkan produksi ulang.',
-      StockStatus.habis => 'Stok habis. Produk tidak dapat dijual sampai '
-          'diisi ulang.',
+      StockStatus.menipis =>
+        'Stok sudah mencapai/mendekati batas minimum — '
+            'pertimbangkan produksi ulang.',
+      StockStatus.habis =>
+        'Stok habis. Produk tidak dapat dijual sampai '
+            'diisi ulang.',
     };
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm + 2),
@@ -384,9 +347,8 @@ class _StatusExplanation extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.forest.withValues(alpha: 0.82),
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AppColors.forest.withValues(alpha: 0.82)),
             ),
           ),
         ],

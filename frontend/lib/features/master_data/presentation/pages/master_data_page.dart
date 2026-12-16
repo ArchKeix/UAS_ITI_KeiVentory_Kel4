@@ -8,20 +8,39 @@ import '../../../../core/widgets/kk_card.dart';
 import '../../../../core/widgets/kk_section_header.dart';
 import '../../application/master_data_controller.dart';
 import '../../../dashboard/presentation/dashboard_format.dart';
+import '../../../production_orders/presentation/pages/production_orders_page.dart';
+import '../../../stock_entry/presentation/pages/stock_entry_page.dart';
 import '../../domain/master_models.dart';
+import '../master_data_tab.dart';
 
+/// Halaman Data Master.
+///
+/// Menggabungkan katalog (produk, bahan baku, resep) dengan pencatatan stok
+/// dan produksi/pesanan. Dengan begitu sidebar cukup memuat Beranda,
+/// Monitoring, Laporan, dan Data Master, sementara Catat Stok serta
+/// Produksi & Pesanan tetap dapat dibuka dari Beranda (aksi cepat) maupun
+/// dari tab di halaman ini tanpa mengubah tampilannya.
 class MasterDataPage extends StatefulWidget {
   const MasterDataPage({
     super.key,
     this.controller,
     this.refreshToken = 0,
     this.onDataChanged,
+    this.initialTab = MasterDataTab.produk,
+    this.tabRequest = 0,
   });
 
   /// Dapat diinjeksi pada pengujian; default memakai repository API.
   final MasterDataController? controller;
   final int refreshToken;
   final Future<void> Function()? onDataChanged;
+
+  /// Tab yang dibuka pertama kali (mis. dari aksi cepat Beranda).
+  final MasterDataTab initialTab;
+
+  /// Dinaikkan setiap tab diminta ulang oleh shell, termasuk saat tab yang
+  /// sama diminta lagi setelah pengguna berpindah tab secara manual.
+  final int tabRequest;
 
   @override
   State<MasterDataPage> createState() => _MasterDataPageState();
@@ -30,12 +49,19 @@ class MasterDataPage extends StatefulWidget {
 class _MasterDataPageState extends State<MasterDataPage> {
   late final MasterDataController _controller =
       widget.controller ?? MasterDataController();
-  int _tab = 0;
+  late MasterDataTab _tab = widget.initialTab;
+  int _lastTabRequest = 0;
   int _lastRefreshToken = 0;
 
   @override
   void didUpdateWidget(covariant MasterDataPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.tabRequest != _lastTabRequest) {
+      _lastTabRequest = widget.tabRequest;
+      _tab = widget.initialTab;
+    } else if (oldWidget.initialTab != widget.initialTab) {
+      _tab = widget.initialTab;
+    }
     if (oldWidget.refreshToken != widget.refreshToken &&
         widget.refreshToken != _lastRefreshToken) {
       _lastRefreshToken = widget.refreshToken;
@@ -50,72 +76,126 @@ class _MasterDataPageState extends State<MasterDataPage> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _controller,
-    builder: (context, _) => LayoutBuilder(
-      builder: (context, constraints) {
-        final bool wide = constraints.maxWidth >= 760;
-        final bool empty =
-            _controller.products.isEmpty && _controller.materials.isEmpty;
-        return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => LayoutBuilder(
+        builder: (context, constraints) {
+          final bool wide = constraints.maxWidth >= 760;
+          final EdgeInsets padding = EdgeInsets.symmetric(
             horizontal: wide ? 32 : 16,
             vertical: wide ? 28 : 20,
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const KkSectionHeader(
-                    title: 'Data Master',
-                    subtitle: 'Kelola katalog produk, bahan baku, dan resep',
+          );
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_tab.isCatalog) ...[
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    padding.left,
+                    padding.top,
+                    padding.right,
+                    0,
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  if (_controller.loading)
-                    const Center(child: CircularProgressIndicator())
-                  else if (_controller.error != null && empty)
-                    _errorCard()
-                  else ...[
-                    if (_controller.error != null) ...[
-                      _inlineError(_controller.error!),
-                      const SizedBox(height: AppSpacing.md),
-                    ],
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (int i = 0; i < 3; i++)
-                          ChoiceChip(
-                            label: Text(['Produk', 'Bahan Baku', 'Resep'][i]),
-                            selected: _tab == i,
-                            selectedColor: AppColors.lime,
-                            onSelected: (_) => setState(() => _tab = i),
-                          ),
-                      ],
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1120),
+                      child: _Header(onRefresh: _controller.load),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    if (_tab == 0)
-                      _productList()
-                    else if (_tab == 1)
-                      _materialList()
-                    else
-                      _recipeList(),
-                  ],
-                ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ] else
+                SizedBox(height: padding.top),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding.left),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1120),
+                    child: _TabBar(
+                      selected: _tab,
+                      onChanged: (MasterDataTab tab) =>
+                          setState(() => _tab = tab),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(height: AppSpacing.md),
+              Expanded(child: _tabBody(padding)),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _tabBody(EdgeInsets padding) {
+    return switch (_tab) {
+      // Halaman pencatatan stok dan produksi sudah punya header serta scroll
+      // sendiri; ditampilkan apa adanya agar tampilannya sama seperti dulu.
+      MasterDataTab.stockEntry => StockEntryPage(
+        key: const ValueKey<String>('master-stock-entry'),
+        refreshToken: widget.refreshToken,
+        onDataChanged: widget.onDataChanged,
+      ),
+      MasterDataTab.production => ProductionOrdersPage(
+        key: const ValueKey<String>('master-production-orders'),
+        refreshToken: widget.refreshToken,
+        onDataChanged: widget.onDataChanged,
+      ),
+      _ => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          padding.left,
+          0,
+          padding.right,
+          padding.bottom,
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: _catalogBody(),
           ),
-        );
-      },
-    ),
-  );
+        ),
+      ),
+    };
+  }
+
+  Widget _catalogBody() {
+    final bool empty =
+        _controller.products.isEmpty && _controller.materials.isEmpty;
+
+    if (_controller.loading) {
+      return const Padding(
+        padding: EdgeInsets.all(AppSpacing.xxl),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_controller.error != null && empty) return _errorCard();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (_controller.error != null) ...[
+          _inlineError(_controller.error!),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        if (_tab == MasterDataTab.produk)
+          _productList()
+        else if (_tab == MasterDataTab.bahan)
+          _materialList()
+        else
+          _recipeList(),
+        const SizedBox(height: AppSpacing.lg),
+      ],
+    );
+  }
 
   /// Satu-satunya tampilan galat saat data belum pernah termuat.
   Widget _errorCard() => KkCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+      children: <Widget>[
         Text(
           _controller.error!,
           style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -148,7 +228,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        children: <Widget>[
           KkSectionHeader(
             title: 'Daftar Produk',
             subtitle: '${items.length} produk',
@@ -182,7 +262,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: Wrap(
-                  children: [
+                  children: <Widget>[
                     IconButton(
                       tooltip: 'Edit produk',
                       onPressed: () => _editProduct(item),
@@ -212,7 +292,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        children: <Widget>[
           KkSectionHeader(
             title: 'Daftar Bahan Baku',
             subtitle: '${items.length} bahan',
@@ -246,7 +326,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: Wrap(
-                  children: [
+                  children: <Widget>[
                     IconButton(
                       tooltip: 'Edit bahan',
                       onPressed: () => _editMaterial(item),
@@ -268,49 +348,63 @@ class _MasterDataPageState extends State<MasterDataPage> {
     );
   }
 
-  Widget _recipeList() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (final MasterProduct product in _controller.products)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-          child: KkCard(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const _IconTile(icon: Icons.menu_book_outlined),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        product.name,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+  Widget _recipeList() {
+    if (_controller.products.isEmpty) {
+      return const KkCard(
+        child: EmptyState(
+          icon: Icons.menu_book_outlined,
+          title: 'Belum ada resep',
+          message:
+              'Tambahkan produk terlebih dahulu, lalu atur kebutuhan '
+              'bahannya di sini.',
+          compact: true,
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (final MasterProduct product in _controller.products)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: KkCard(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      const _IconTile(icon: Icons.menu_book_outlined),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          product.name,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
                       ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () => _editProduct(product),
-                      icon: const Icon(Icons.edit_outlined, size: 17),
-                      label: const Text('Atur resep'),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                if (product.recipe.isEmpty)
-                  const Text('Belum ada bahan untuk resep ini.')
-                else
-                  for (final MapEntry<String, double> recipe
-                      in product.recipe.entries)
-                    Text(
-                      '${_materialName(recipe.key)} · ${recipe.value} ${_unit(recipe.key)} per produk',
-                    ),
-              ],
+                      TextButton.icon(
+                        onPressed: () => _editProduct(product),
+                        icon: const Icon(Icons.edit_outlined, size: 17),
+                        label: const Text('Atur resep'),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  if (product.recipe.isEmpty)
+                    const Text('Belum ada bahan untuk resep ini.')
+                  else
+                    for (final MapEntry<String, double> recipe
+                        in product.recipe.entries)
+                      Text(
+                        '${_materialName(recipe.key)} · ${recipe.value} ${_unit(recipe.key)} per produk',
+                      ),
+                ],
+              ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 
   String _materialName(String id) =>
       _controller.materials.where((item) => item.id == id).firstOrNull?.name ??
@@ -326,14 +420,14 @@ class _MasterDataPageState extends State<MasterDataPage> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           Text('Kategori: ${item.category}'),
           Text('Harga jual: ${DashboardFormat.rupiah(item.price)}'),
           Text('Batas minimum: ${item.minimumStock} pcs'),
           Text('Kode produk: ${item.id}'),
         ],
       ),
-      actions: [
+      actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Tutup'),
@@ -359,7 +453,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
     );
     String category = item?.category ?? 'Gelang';
     final Map<String, double> recipe = Map<String, double>.of(
-      item?.recipe ?? const {},
+      item?.recipe ?? const <String, double>{},
     );
     final GlobalKey<FormState> formKey = GlobalKey<FormState>();
     bool submitted = false;
@@ -378,7 +472,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
+                  children: <Widget>[
                     TextFormField(
                       controller: name,
                       textInputAction: TextInputAction.next,
@@ -394,7 +488,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       initialValue: category,
                       decoration: const InputDecoration(labelText: 'Kategori'),
                       items:
-                          const [
+                          const <String>[
                                 'Gelang',
                                 'Kalung',
                                 'Bros',
@@ -402,7 +496,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                                 'Lainnya',
                               ]
                               .map(
-                                (value) => DropdownMenuItem(
+                                (value) => DropdownMenuItem<String>(
                                   value: value,
                                   child: Text(value),
                                 ),
@@ -465,7 +559,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Row(
-                          children: [
+                          children: <Widget>[
                             Expanded(
                               child: Text(
                                 material.name,
@@ -524,7 +618,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
               ),
             ),
           ),
-          actions: [
+          actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Batal'),
@@ -535,7 +629,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   : () async {
                       setDialogState(() => submitted = true);
                       if (!(formKey.currentState?.validate() ?? false)) return;
-                      final success = await _controller.saveProduct(
+                      final bool success = await _controller.saveProduct(
                         id: item?.id,
                         name: name.text.trim(),
                         category: category,
@@ -569,7 +663,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+        children: <Widget>[
           Text('Satuan: ${item.unit}'),
           Text('Stok awal: ${item.openingStock} ${item.unit}'),
           Text('Batas minimum: ${item.minimumStock} ${item.unit}'),
@@ -579,7 +673,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
           Text('Kode: ${item.id}'),
         ],
       ),
-      actions: [
+      actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Tutup'),
@@ -624,7 +718,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
+                  children: <Widget>[
                     TextFormField(
                       controller: name,
                       textInputAction: TextInputAction.next,
@@ -639,9 +733,9 @@ class _MasterDataPageState extends State<MasterDataPage> {
                     DropdownButtonFormField<String>(
                       initialValue: unit,
                       decoration: const InputDecoration(labelText: 'Satuan'),
-                      items: const ['pcs', 'gram', 'meter', 'pak']
+                      items: const <String>['pcs', 'gram', 'meter', 'pak']
                           .map(
-                            (value) => DropdownMenuItem(
+                            (value) => DropdownMenuItem<String>(
                               value: value,
                               child: Text(value),
                             ),
@@ -730,7 +824,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
               ),
             ),
           ),
-          actions: [
+          actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Batal'),
@@ -741,7 +835,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
                   : () async {
                       setDialogState(() => submitted = true);
                       if (!(formKey.currentState?.validate() ?? false)) return;
-                      final success = await _controller.saveMaterial(
+                      final bool success = await _controller.saveMaterial(
                         id: item?.id,
                         name: name.text.trim(),
                         unit: unit,
@@ -811,7 +905,7 @@ class _MasterDataPageState extends State<MasterDataPage> {
       builder: (context) => AlertDialog(
         title: Text(title),
         content: Text(message),
-        actions: [
+        actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Batal'),
@@ -837,9 +931,291 @@ class _MasterDataPageState extends State<MasterDataPage> {
   );
 }
 
+/* ------------------------------------------------------------------------- */
+/* Kepala halaman & tab                                                      */
+/* ------------------------------------------------------------------------- */
+
+class _Header extends StatelessWidget {
+  const _Header({required this.onRefresh});
+
+  final Future<void> Function() onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+
+    final Widget labels = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          'Data Master',
+          style: text.bodySmall?.copyWith(
+            color: AppColors.teal,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.4,
+            fontSize: 11,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Katalog & Pencatatan',
+          style: text.headlineMedium?.copyWith(
+            fontSize: 26,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.7,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Kelola produk, bahan baku, resep, pencatatan stok, serta '
+          'produksi dan pesanan.',
+          style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+        ),
+      ],
+    );
+
+    final Widget refresh = Tooltip(
+      message: 'Muat ulang data',
+      child: OutlinedButton.icon(
+        onPressed: () => onRefresh(),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 42),
+          backgroundColor: AppColors.white,
+          foregroundColor: AppColors.forest,
+          side: BorderSide(color: AppColors.border),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.input),
+          ),
+        ),
+        icon: const Icon(Icons.refresh_rounded, size: 18),
+        label: Text(
+          'Muat ulang',
+          style: text.labelMedium?.copyWith(
+            color: AppColors.forest,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 620) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              labels,
+              const SizedBox(height: AppSpacing.sm),
+              refresh,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(child: labels),
+            const SizedBox(width: AppSpacing.md),
+            refresh,
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _TabBar extends StatelessWidget {
+  const _TabBar({required this.selected, required this.onChanged});
+
+  final MasterDataTab selected;
+  final ValueChanged<MasterDataTab> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 760) {
+          return Column(
+            children: [
+              _MobileMasterTabRow(
+                tabs: const [
+                  MasterDataTab.produk,
+                  MasterDataTab.bahan,
+                  MasterDataTab.resep,
+                ],
+                selected: selected,
+                onChanged: onChanged,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _MobileMasterTabRow(
+                tabs: const [
+                  MasterDataTab.stockEntry,
+                  MasterDataTab.production,
+                ],
+                selected: selected,
+                onChanged: onChanged,
+              ),
+            ],
+          );
+        }
+
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          child: Row(
+            children: <Widget>[
+              for (final MasterDataTab tab in MasterDataTab.values)
+                _MasterTabButton(
+                  tab: tab,
+                  selected: tab == selected,
+                  onTap: () => onChanged(tab),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MobileMasterTabRow extends StatelessWidget {
+  const _MobileMasterTabRow({
+    required this.tabs,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<MasterDataTab> tabs;
+  final MasterDataTab selected;
+  final ValueChanged<MasterDataTab> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (int index = 0; index < tabs.length; index++) ...[
+          if (index > 0) const SizedBox(width: 8),
+          Expanded(
+            child: SizedBox(
+              height: 76,
+              child: _MasterTabButton(
+                tab: tabs[index],
+                selected: tabs[index] == selected,
+                onTap: () => onChanged(tabs[index]),
+                compact: true,
+                mobileCard: true,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _MasterTabButton extends StatelessWidget {
+  const _MasterTabButton({
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+    this.compact = false,
+    this.mobileCard = false,
+  });
+
+  final MasterDataTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+  final bool compact;
+  final bool mobileCard;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: tab.label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(11),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: EdgeInsets.symmetric(
+            horizontal: mobileCard ? 6 : 8,
+            vertical: mobileCard ? 12 : 10,
+          ),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.lime
+                : (mobileCard ? AppColors.white : Colors.transparent),
+            borderRadius: BorderRadius.circular(mobileCard ? 16 : 11),
+            border: mobileCard
+                ? Border.all(
+                    color: selected ? AppColors.lime : AppColors.hairline,
+                  )
+                : null,
+            boxShadow: mobileCard ? AppColors.softShadow : null,
+          ),
+          child: mobileCard
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      tab.icon,
+                      size: 19,
+                      color: selected ? AppColors.forest : AppColors.teal,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      tab.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: text.labelLarge?.copyWith(
+                        color: AppColors.forest,
+                        fontSize: 12,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      tab.icon,
+                      size: compact ? 17 : 16,
+                      color: selected ? AppColors.forest : AppColors.teal,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        tab.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: text.labelLarge?.copyWith(
+                          color: AppColors.forest,
+                          fontSize: compact ? 12.5 : 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
 class _IconTile extends StatelessWidget {
   const _IconTile({required this.icon});
+
   final IconData icon;
+
   @override
   Widget build(BuildContext context) => Container(
     width: 40,

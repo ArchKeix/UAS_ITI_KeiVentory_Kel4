@@ -328,7 +328,16 @@ class _AxisLabels extends StatelessWidget {
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: labels,
+        children: <Widget>[
+          for (final Widget label in labels)
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: label,
+              ),
+            ),
+        ],
       ),
     );
   }

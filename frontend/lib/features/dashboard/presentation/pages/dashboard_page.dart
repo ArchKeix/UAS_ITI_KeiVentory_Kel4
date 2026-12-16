@@ -9,6 +9,7 @@ import '../../../../core/widgets/kk_stat_card.dart';
 import '../../../auth/application/auth_controller.dart';
 import '../../../auth/domain/app_user.dart';
 import '../../../auth/presentation/pages/change_password_page.dart';
+import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../application/dashboard_controller.dart';
 import '../../data/dashboard_repository.dart';
 import '../../domain/dashboard_data.dart';
@@ -144,8 +145,7 @@ class _DashboardPageState extends State<DashboardPage> {
         child: _controller.data == null
             ? (_controller.status == DashboardStatus.error
                   ? _DashboardError(
-                      message:
-                          _controller.errorMessage ?? 'Terjadi kesalahan.',
+                      message: _controller.errorMessage ?? 'Terjadi kesalahan.',
                       onRetry: _controller.load,
                     )
                   : _DashboardSkeleton(user: user))
@@ -190,46 +190,556 @@ class _DashboardContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final DashboardData data = controller.data!;
 
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 640) {
+          return _MobileDashboardContent(
+            data: data,
+            user: user,
+            controller: controller,
+            onRefresh: onRefresh,
+            onQuickAction: onQuickAction,
+            onChangePassword: onChangePassword,
+            onLogout: onLogout,
+            onOpenMonitoring: onOpenMonitoring,
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.xl,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1180),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _TopBar(
+                    user: user,
+                    date: data.serverTime,
+                    onRefresh: onRefresh,
+                    onChangePassword: onChangePassword,
+                    onLogout: onLogout,
+                    onOpenMonitoring: onOpenMonitoring,
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  const _SectionIntro(),
+                  const SizedBox(height: AppSpacing.lg),
+                  _StatsGrid(data: data),
+                  const SizedBox(height: AppSpacing.xl),
+                  const _SectionTitle(
+                    title: 'Aksi Cepat',
+                    subtitle: 'Pintasan pencatatan harian',
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  QuickActionsRow(onAction: onQuickAction),
+                  const SizedBox(height: AppSpacing.xl),
+                  _MainGrid(
+                    data: data,
+                    controller: controller,
+                    onRangeChanged: controller.selectRange,
+                    onOpenMonitoring: onOpenMonitoring,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Susunan Beranda khusus ponsel: fokus pada ringkasan utama dan aksi harian.
+class _MobileDashboardContent extends StatelessWidget {
+  const _MobileDashboardContent({
+    required this.data,
+    required this.user,
+    required this.controller,
+    required this.onRefresh,
+    required this.onQuickAction,
+    required this.onChangePassword,
+    required this.onLogout,
+    this.onOpenMonitoring,
+  });
+
+  final DashboardData data;
+  final AppUser? user;
+  final DashboardController controller;
+  final Future<void> Function() onRefresh;
+  final ValueChanged<QuickAction> onQuickAction;
+  final VoidCallback onChangePassword;
+  final VoidCallback onLogout;
+  final VoidCallback? onOpenMonitoring;
+
+  @override
+  Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.xl,
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.xxl,
       ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1180),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _TopBar(
+            user: user,
+            date: data.serverTime,
+            onRefresh: onRefresh,
+            onChangePassword: onChangePassword,
+            onLogout: onLogout,
+            onOpenMonitoring: onOpenMonitoring,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          _MobileProgressCard(data: data),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Ringkasan inventaris',
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
             children: [
-              _TopBar(
-                user: user,
-                date: data.serverTime,
-                onRefresh: onRefresh,
-                onChangePassword: onChangePassword,
-                onLogout: onLogout,
-                onOpenMonitoring: onOpenMonitoring,
+              Expanded(
+                child: _MobileMetricCard(
+                  icon: Icons.inventory_2_outlined,
+                  label: 'Produk jadi',
+                  value:
+                      '${DashboardFormat.number(data.totalProductStock)} pcs',
+                  tone: AppColors.white,
+                ),
               ),
-              const SizedBox(height: AppSpacing.xl),
-              const _SectionIntro(),
-              const SizedBox(height: AppSpacing.lg),
-              _StatsGrid(data: data),
-              const SizedBox(height: AppSpacing.xl),
-              const _SectionTitle(
-                title: 'Aksi Cepat',
-                subtitle: 'Pintasan pencatatan harian',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              QuickActionsRow(onAction: onQuickAction),
-              const SizedBox(height: AppSpacing.xl),
-              _MainGrid(
-                data: data,
-                controller: controller,
-                onRangeChanged: controller.selectRange,
-                onOpenMonitoring: onOpenMonitoring,
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _MobileMetricCard(
+                  icon: Icons.warning_amber_rounded,
+                  label: 'Perlu perhatian',
+                  value: '${data.lowStockCount + data.outOfStockCount} bahan',
+                  tone: AppColors.lime,
+                ),
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.lg),
+          _MobileDateCard(date: data.serverTime),
+          const SizedBox(height: AppSpacing.lg),
+          const _SectionTitle(
+            title: 'Aksi cepat',
+            subtitle: 'Pintasan pencatatan harian',
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          _MobileActions(onAction: onQuickAction),
+          const SizedBox(height: AppSpacing.lg),
+          _MobileMaterialsCard(data: data),
+          const SizedBox(height: AppSpacing.lg),
+          _MainGrid(
+            data: data,
+            controller: controller,
+            onRangeChanged: controller.selectRange,
+            // Tombol Monitoring utama sudah tersedia di header mobile;
+            // kartu detail tidak perlu mengulang panah navigasi.
+            onOpenMonitoring: null,
+            showAttention: false,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileProgressCard extends StatelessWidget {
+  const _MobileProgressCard({required this.data});
+
+  final DashboardData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final int available = data.products.length;
+    final int attention = data.productsNeedingAttention.length;
+    final double progress = available == 0
+        ? 0
+        : ((available - attention) / available).clamp(0.0, 1.0);
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: AppColors.lime,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.insights_rounded, size: 16),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Ringkasan hari ini',
+                      style: text.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Stok siap dikelola',
+                  style: text.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${data.totalUnitsSoldToday} produk terjual hari ini',
+                  style: text.bodySmall?.copyWith(
+                    color: AppColors.forest.withValues(alpha: 0.72),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 78,
+            height: 78,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CircularProgressIndicator(
+                  value: progress,
+                  strokeWidth: 8,
+                  backgroundColor: AppColors.white.withValues(alpha: 0.72),
+                  color: AppColors.tealText,
+                ),
+                Text(
+                  '${(progress * 100).round()}%',
+                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileMetricCard extends StatelessWidget {
+  const _MobileMetricCard({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.tone,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 112),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: tone,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Icon(icon, size: 21, color: AppColors.forest),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            label,
+            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileActions extends StatelessWidget {
+  const _MobileActions({required this.onAction});
+
+  final ValueChanged<QuickAction> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (int index = 0; index < QuickAction.values.length; index++) ...[
+          _MobileActionRow(
+            action: QuickAction.values[index],
+            onTap: () => onAction(QuickAction.values[index]),
+          ),
+          if (index != QuickAction.values.length - 1)
+            const SizedBox(height: AppSpacing.sm),
+        ],
+      ],
+    );
+  }
+}
+
+class _MobileDateCard extends StatelessWidget {
+  const _MobileDateCard({required this.date});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final DateTime monday = date.subtract(Duration(days: date.weekday - 1));
+    const List<String> labels = <String>['S', 'S', 'R', 'K', 'J', 'S', 'M'];
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.md,
+        AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card - 6),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Aktivitas minggu ini',
+                  style: text.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.chevron_left_rounded,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: AppColors.textMuted,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List<Widget>.generate(7, (index) {
+              final DateTime itemDate = monday.add(Duration(days: index));
+              final bool selected =
+                  itemDate.day == date.day &&
+                  itemDate.month == date.month &&
+                  itemDate.year == date.year;
+              return Container(
+                width: 32,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.lime : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  children: [
+                    Text(labels[index], style: text.labelMedium),
+                    const SizedBox(height: 4),
+                    Text(
+                      itemDate.day.toString().padLeft(2, '0'),
+                      style: text.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileActionRow extends StatelessWidget {
+  const _MobileActionRow({required this.action, required this.onTap});
+
+  final QuickAction action;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      label: action.label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm + 2,
+          ),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.sage,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(action.icon, size: 19, color: AppColors.tealText),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      action.label,
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      action.description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: text.bodySmall?.copyWith(
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _MobileMaterialsCard extends StatelessWidget {
+  const _MobileMaterialsCard({required this.data});
+
+  final DashboardData data;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    final bool clear = data.attentionMaterials.isEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Bahan perlu perhatian',
+            style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${data.lowStockCount} menipis · ${data.outOfStockCount} habis',
+            style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (clear)
+            Row(
+              children: [
+                const Icon(
+                  Icons.check_circle_outline_rounded,
+                  size: 19,
+                  color: AppColors.teal,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Semua bahan memiliki stok yang aman.',
+                    style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+                  ),
+                ),
+              ],
+            )
+          else
+            ...data.attentionMaterials
+                .take(3)
+                .map(
+                  (material) => Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    child: Row(
+                      children: [
+                        Icon(
+                          material.status == StockStatus.habis
+                              ? Icons.remove_shopping_cart_outlined
+                              : Icons.inventory_2_outlined,
+                          size: 18,
+                          color: material.status == StockStatus.habis
+                              ? AppColors.danger
+                              : AppColors.tealText,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            material.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          material.status.label,
+                          style: text.labelMedium?.copyWith(
+                            color: material.status == StockStatus.habis
+                                ? AppColors.danger
+                                : AppColors.tealText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+        ],
       ),
     );
   }
@@ -309,6 +819,8 @@ class _TopBar extends StatelessWidget {
               _MonitoringShortcut(onTap: onOpenMonitoring!),
               const SizedBox(width: AppSpacing.xs),
             ],
+            const NotificationBell(),
+            const SizedBox(width: AppSpacing.xs),
             _IconAction(
               tooltip: 'Muat ulang data',
               icon: Icons.refresh_rounded,
@@ -319,6 +831,7 @@ class _TopBar extends StatelessWidget {
               user: user,
               onChangePassword: onChangePassword,
               onLogout: onLogout,
+              compact: compact,
             ),
           ],
         );
@@ -450,11 +963,15 @@ class _ProfileMenu extends StatelessWidget {
     required this.user,
     required this.onChangePassword,
     required this.onLogout,
+    this.compact = false,
   });
 
   final AppUser? user;
   final VoidCallback onChangePassword;
   final VoidCallback onLogout;
+
+  /// Pada layar sempit hanya avatar yang tampil agar bilah atas tidak meluap.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -503,15 +1020,12 @@ class _ProfileMenu extends StatelessWidget {
         ),
         const PopupMenuItem<String>(
           value: 'logout',
-          child: _MenuRow(
-            icon: Icons.logout_rounded,
-            label: 'Keluar',
-          ),
+          child: _MenuRow(icon: Icons.logout_rounded, label: 'Keluar'),
         ),
       ],
       child: Container(
         height: 44,
-        padding: const EdgeInsets.only(left: 6, right: AppSpacing.sm),
+        padding: EdgeInsets.only(left: 6, right: compact ? 6 : AppSpacing.sm),
         decoration: BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -536,18 +1050,20 @@ class _ProfileMenu extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: AppSpacing.xs),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 120),
-              child: Text(
-                user?.displayName ?? 'Pengrajin',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+            if (!compact) ...[
+              const SizedBox(width: AppSpacing.xs),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  user?.displayName ?? 'Pengrajin',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            const Icon(Icons.expand_more_rounded, size: 18),
+              const SizedBox(width: 2),
+              const Icon(Icons.expand_more_rounded, size: 18),
+            ],
           ],
         ),
       ),
@@ -555,8 +1071,11 @@ class _ProfileMenu extends StatelessWidget {
   }
 
   String _initials(String value) {
-    final List<String> parts =
-        value.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    final List<String> parts = value
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
     if (parts.isEmpty) return 'K';
     if (parts.length == 1) {
       return parts.first.characters.first.toUpperCase();
@@ -660,8 +1179,7 @@ class _StatsGrid extends StatelessWidget {
           columns = 1;
         }
         const double gap = AppSpacing.md;
-        final double itemWidth =
-            (width - gap * (columns - 1)) / columns;
+        final double itemWidth = (width - gap * (columns - 1)) / columns;
 
         return Wrap(
           spacing: gap,
@@ -689,12 +1207,14 @@ class _MainGrid extends StatelessWidget {
     required this.controller,
     required this.onRangeChanged,
     this.onOpenMonitoring,
+    this.showAttention = true,
   });
 
   final DashboardData data;
   final DashboardController controller;
   final ValueChanged<DashboardRange> onRangeChanged;
   final VoidCallback? onOpenMonitoring;
+  final bool showAttention;
 
   @override
   Widget build(BuildContext context) {
@@ -712,9 +1232,7 @@ class _MainGrid extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.lg),
-            KkCard(
-              child: ProductionCard(batches: data.runningProduction),
-            ),
+            KkCard(child: ProductionCard(batches: data.runningProduction)),
           ],
         );
 
@@ -729,7 +1247,7 @@ class _MainGrid extends StatelessWidget {
             children: [
               chartColumn,
               const SizedBox(height: AppSpacing.lg),
-              sideColumn,
+              if (showAttention) sideColumn,
             ],
           );
         }
@@ -872,9 +1390,7 @@ class _DashboardError extends StatelessWidget {
                 Text(
                   message,
                   textAlign: TextAlign.center,
-                  style: text.bodySmall?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
+                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 FilledButton.icon(

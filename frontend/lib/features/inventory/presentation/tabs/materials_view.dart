@@ -42,12 +42,12 @@ class _MaterialsViewState extends State<MaterialsView> {
   }
 
   DashboardMaterial? get _selected {
-    final List<DashboardMaterial> materials = widget.controller.visibleMaterials;
-    if (materials.isEmpty) return null;
+    final List<DashboardMaterial> materials =
+        widget.controller.visibleMaterials;
     for (final DashboardMaterial m in materials) {
       if (m.id == _selectedId) return m;
     }
-    return materials.first;
+    return null;
   }
 
   /// Riwayat perubahan terbaru untuk satu bahan (maks. [limit] entri).
@@ -169,72 +169,31 @@ class _MaterialsViewState extends State<MaterialsView> {
       ),
     );
 
+    final bool compact = MediaQuery.sizeOf(context).width < 1080;
+    final Widget detail = selected == null
+        ? const SizedBox.shrink()
+        : _MaterialDetail(
+            material: selected,
+            history: _historyFor(selected.name),
+          );
+
+    if (compact) {
+      return selected == null
+          ? listCard
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                listCard,
+                const SizedBox(height: AppSpacing.md),
+                detail,
+              ],
+            );
+    }
+
     return KkMasterDetailLayout(
       primary: listCard,
-      secondary: _MaterialDetail(
-        material: selected,
-        history: selected == null
-            ? const <StockMovement>[]
-            : _historyFor(selected.name),
-      ),
-      compactSecondary: selected == null
-          ? null
-          : _MaterialCompactSummary(material: selected),
-    );
-  }
-}
-
-class _MaterialCompactSummary extends StatelessWidget {
-  const _MaterialCompactSummary({required this.material});
-
-  final DashboardMaterial material;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final StockStatus status = material.status;
-    return KkCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: MonitoringStyles.stockIconBackground(status),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(
-              MonitoringStyles.stockIcon(status),
-              color: MonitoringStyles.stockIconColor(status),
-              size: 18,
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  material.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: AppColors.textMuted),
-                ),
-                Text(
-                  '${InventoryFormat.quantityWithUnit(material.stock, material.unit.label)} · '
-                  'min. ${InventoryFormat.quantityWithUnit(material.minStock, material.unit.label)}',
-                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-          KkStatusChip(
-            label: status.label,
-            tone: MonitoringStyles.stockTone(status),
-          ),
-        ],
-      ),
+      secondary: detail,
+      compactSecondary: null,
     );
   }
 }
@@ -305,8 +264,7 @@ class _MaterialDetail extends StatelessWidget {
               ),
               InfoRow(
                 label: 'Rasio ke minimum',
-                value:
-                    '${InventoryFormat.quantity(ratio * 100)}% dari minimum',
+                value: '${InventoryFormat.quantity(ratio * 100)}% dari minimum',
                 emphasis: true,
               ),
             ],
@@ -319,9 +277,8 @@ class _MaterialDetail extends StatelessWidget {
               if (history.isEmpty)
                 Text(
                   'Belum ada perubahan stok tercatat.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AppColors.textMuted,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: AppColors.textMuted),
                 )
               else
                 Column(

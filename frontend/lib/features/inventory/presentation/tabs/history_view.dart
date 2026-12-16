@@ -33,9 +33,7 @@ class HistoryView extends StatelessWidget {
       (groups[key] ??= <StockMovement>[]).add(m);
     }
     final List<String> groupKeys = groups.keys.toList()
-      ..sort(
-        (a, b) => groups[b]!.first.date.compareTo(groups[a]!.first.date),
-      );
+      ..sort((a, b) => groups[b]!.first.date.compareTo(groups[a]!.first.date));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -74,10 +72,8 @@ class HistoryView extends StatelessWidget {
               const SizedBox(height: AppSpacing.md),
               Text(
                 'Jenis perubahan',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: AppColors.textMuted,
-                  fontSize: 12,
-                ),
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: AppColors.textMuted, fontSize: 12),
               ),
               const SizedBox(height: 6),
               Align(
@@ -176,46 +172,67 @@ class _RangeRow extends StatelessWidget {
         : '${DateFormatter.dateCompact(range.start)} – '
               '${DateFormatter.dateCompact(range.end)}';
 
-    return Wrap(
-      spacing: AppSpacing.xs,
-      runSpacing: AppSpacing.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        KkSegmentedControl<HistoryRangePreset>(
-          selected: controller.historyPreset,
-          semanticPrefix: 'Rentang',
-          items: <({String label, HistoryRangePreset value})>[
-            for (final HistoryRangePreset preset in HistoryRangePreset.values)
-              (label: preset.label, value: preset),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bool compact = constraints.maxWidth < 560;
+        final Widget preset = compact
+            ? _MobileHistoryPresets(
+                selected: controller.historyPreset,
+                onChanged: controller.setHistoryPreset,
+              )
+            : KkSegmentedControl<HistoryRangePreset>(
+                selected: controller.historyPreset,
+                semanticPrefix: 'Rentang',
+                items: <({String label, HistoryRangePreset value})>[
+                  for (final HistoryRangePreset preset
+                      in HistoryRangePreset.values)
+                    (label: preset.label, value: preset),
+                ],
+                onChanged: controller.setHistoryPreset,
+              );
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            preset,
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => _pickRange(context),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm + 2,
+                    ),
+                    side: BorderSide(color: AppColors.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                  label: Text(
+                    controller.isHistoryRangeCustom ? label : 'Pilih tanggal',
+                    style: text.labelMedium?.copyWith(
+                      color: AppColors.forest,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (controller.isHistoryRangeCustom)
+                  Text(
+                    label,
+                    style: text.bodySmall?.copyWith(color: AppColors.tealText),
+                  ),
+              ],
+            ),
           ],
-          onChanged: controller.setHistoryPreset,
-        ),
-        OutlinedButton.icon(
-          onPressed: () => _pickRange(context),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 42),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm + 2),
-            side: BorderSide(color: AppColors.border),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadius.input),
-            ),
-          ),
-          icon: const Icon(Icons.calendar_today_outlined, size: 16),
-          label: Text(
-            controller.isHistoryRangeCustom ? label : 'Pilih tanggal',
-            style: text.labelMedium?.copyWith(
-              color: AppColors.forest,
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        if (controller.isHistoryRangeCustom)
-          Text(
-            label,
-            style: text.bodySmall?.copyWith(color: AppColors.tealText),
-          ),
-      ],
+        );
+      },
     );
   }
 
@@ -259,8 +276,89 @@ class _RangeRow extends StatelessWidget {
     );
 
     if (picked == null) return;
-    controller.setHistoryRange(
-      DateRange(start: picked.start, end: picked.end),
+    controller.setHistoryRange(DateRange(start: picked.start, end: picked.end));
+  }
+}
+
+class _MobileHistoryPresets extends StatelessWidget {
+  const _MobileHistoryPresets({
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final HistoryRangePreset selected;
+  final ValueChanged<HistoryRangePreset> onChanged;
+
+  static const List<String> labels = <String>[
+    'Semua',
+    'Hari ini',
+    '7 hari',
+    '30 hari',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.sage,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Row(
+        children: [
+          for (int index = 0; index < HistoryRangePreset.values.length; index++)
+            Expanded(
+              child: _MobileHistoryPreset(
+                label: labels[index],
+                selected: HistoryRangePreset.values[index] == selected,
+                onTap: () => onChanged(HistoryRangePreset.values[index]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileHistoryPreset extends StatelessWidget {
+  const _MobileHistoryPreset({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Rentang $label',
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.forest : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: selected ? AppColors.white : AppColors.textMuted,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -351,11 +449,7 @@ class _DayGroup extends StatelessWidget {
           for (int i = 0; i < movements.length; i++) ...[
             _HistoryRow(movement: movements[i]),
             if (i != movements.length - 1)
-              const Divider(
-                height: 1,
-                indent: 46,
-                endIndent: AppSpacing.xs,
-              ),
+              const Divider(height: 1, indent: 46, endIndent: AppSpacing.xs),
           ],
         ],
       ),

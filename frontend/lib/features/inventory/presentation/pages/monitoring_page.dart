@@ -54,7 +54,8 @@ class _MonitoringPageState extends State<MonitoringPage> {
   @override
   Widget build(BuildContext context) {
     final InventoryController controller = InventoryScope.watch(context);
-    final bool ready = controller.status == InventoryStatus.ready &&
+    final bool ready =
+        controller.status == InventoryStatus.ready &&
         controller.snapshot != null;
 
     return LayoutBuilder(
@@ -62,7 +63,7 @@ class _MonitoringPageState extends State<MonitoringPage> {
         final bool wide = constraints.maxWidth >= 720;
         final EdgeInsets padding = EdgeInsets.symmetric(
           horizontal: wide ? AppSpacing.xl : AppSpacing.md,
-          vertical: wide ? AppSpacing.xl : AppSpacing.lg,
+          vertical: wide ? AppSpacing.xl : AppSpacing.md,
         );
 
         return SingleChildScrollView(
@@ -88,17 +89,17 @@ class _MonitoringPageState extends State<MonitoringPage> {
                       onRetry: controller.load,
                     ),
                   ] else ...[
-                    const SizedBox(height: AppSpacing.lg),
+                    SizedBox(height: wide ? AppSpacing.lg : AppSpacing.md),
                     MonitoringSummaryRow(
                       controller: controller,
                       onSelectTab: (tab) => setState(() => _tab = tab),
                     ),
-                    const SizedBox(height: AppSpacing.lg),
+                    SizedBox(height: wide ? AppSpacing.lg : AppSpacing.md),
                     MonitoringTabBar(
                       selected: _tab,
                       onChanged: (tab) => setState(() => _tab = tab),
                     ),
-                    const SizedBox(height: AppSpacing.lg),
+                    SizedBox(height: wide ? AppSpacing.lg : AppSpacing.md),
                     AnimatedSwitcher(
                       duration: const Duration(milliseconds: 180),
                       switchInCurve: Curves.easeOut,

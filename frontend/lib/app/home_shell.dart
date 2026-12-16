@@ -12,19 +12,19 @@ import '../features/inventory/data/inventory_repository.dart';
 import '../features/inventory/presentation/inventory_scope.dart';
 import '../features/inventory/presentation/pages/monitoring_page.dart';
 import '../features/inventory/presentation/widgets/monitoring_page_header.dart';
-import '../features/notifications/presentation/pages/notifications_page.dart';
-import '../features/reports/presentation/pages/reports_page.dart';
+import '../features/master_data/presentation/master_data_tab.dart';
 import '../features/master_data/presentation/pages/master_data_page.dart';
-import '../features/stock_entry/presentation/pages/stock_entry_page.dart';
-import '../features/production_orders/presentation/pages/production_orders_page.dart';
+import '../features/reports/presentation/pages/reports_page.dart';
 import 'home_router.dart';
 
 export 'home_router.dart' show HomeDestination;
 
 /// Shell halaman yang diakses setelah login.
 ///
-/// Menyediakan navigasi antara Beranda dan Monitoring. Pada layar lebar
-/// memakai sidebar kiri; pada ponsel memakai bar navigasi bawah.
+/// Sidebar memuat empat tujuan: Beranda, Monitoring, Laporan, dan Data Master.
+/// Pencatatan stok serta produksi/pesanan dibuka sebagai tab di Data Master,
+/// baik dari sidebar maupun dari aksi cepat Beranda. Pada layar lebar dipakai
+/// sidebar kiri; pada ponsel dipakai bar navigasi bawah.
 class HomeShell extends StatefulWidget {
   const HomeShell({
     super.key,
@@ -50,8 +50,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// ulang (dan bisa dibagikan sebagai tautan).
   late HomeDestination _destination = widget.initialDestination;
 
+  /// Tab Data Master yang diminta terakhir (mis. dari aksi cepat Beranda).
+  MasterDataTab _masterTab = MasterDataTab.produk;
+
+  /// Dinaikkan setiap tab Data Master diminta ulang, termasuk saat tab yang
+  /// sama diminta lagi setelah pengguna berpindah tab secara manual.
+  int _masterTabRequest = 0;
+
   /// Dinaikkan setiap data berpeluang berubah, agar Beranda memuat ulang.
   int _refreshToken = 0;
+
+  bool _showScrollTop = false;
 
   @override
   void initState() {
@@ -102,9 +111,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!mounted) return;
     final HomeDestination current = _destination;
     final bool stale =
-        current == HomeDestination.stockEntry ||
-        current == HomeDestination.productionOrders ||
-        current == HomeDestination.masterData;
+        current == HomeDestination.masterData ||
+        destination == HomeDestination.masterData;
     setState(() {
       _destination = destination;
       if (stale) _refreshToken++;
@@ -130,8 +138,47 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   void _select(HomeDestination destination) {
     if (destination == _destination) return;
+    setState(() => _showScrollTop = false);
     _applyRoute(destination);
     _syncUrl(destination);
+  }
+
+  bool _handleMobileScroll(ScrollNotification notification) {
+    final bool supportsScrollTop =
+        _destination == HomeDestination.beranda ||
+        _destination == HomeDestination.monitoring ||
+        _destination == HomeDestination.reports;
+    if (!supportsScrollTop || notification.depth != 0) {
+      return false;
+    }
+    final bool shouldShow = notification.metrics.pixels > 260;
+    if (shouldShow != _showScrollTop && mounted) {
+      setState(() => _showScrollTop = shouldShow);
+    }
+    return false;
+  }
+
+  void _scrollHomeToTop() {
+    final ScrollController controller = PrimaryScrollController.of(context);
+    if (!controller.hasClients) return;
+    controller.animateTo(
+      0,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  /// Membuka Data Master langsung pada tab tertentu.
+  ///
+  /// Dipakai sidebar (tab katalog) maupun aksi cepat Beranda (Catat Stok /
+  /// Produksi & Pesanan), sehingga kedua halaman itu tidak perlu menjadi menu
+  /// tersendiri.
+  void _openMasterTab(MasterDataTab tab) {
+    setState(() {
+      _masterTab = tab;
+      _masterTabRequest++;
+    });
+    _select(HomeDestination.masterData);
   }
 
   @override
@@ -147,28 +194,22 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             children: <Widget>[
               DashboardPage(
                 onOpenMonitoring: () => _select(HomeDestination.monitoring),
-                onOpenStockEntry: () => _select(HomeDestination.stockEntry),
+                onOpenStockEntry: () =>
+                    _openMasterTab(MasterDataTab.stockEntry),
                 onOpenProduction: () =>
-                    _select(HomeDestination.productionOrders),
+                    _openMasterTab(MasterDataTab.production),
                 refreshToken: _refreshToken,
               ),
               MonitoringPage(
                 key: const ValueKey<String>('monitoring'),
                 initialTab: MonitoringTab.produk,
               ),
-              const NotificationsPage(),
               const ReportsPage(),
               MasterDataPage(
                 refreshToken: _refreshToken,
                 onDataChanged: _dataChanged,
-              ),
-              StockEntryPage(
-                refreshToken: _refreshToken,
-                onDataChanged: _dataChanged,
-              ),
-              ProductionOrdersPage(
-                refreshToken: _refreshToken,
-                onDataChanged: _dataChanged,
+                initialTab: _masterTab,
+                tabRequest: _masterTabRequest,
               ),
             ],
           );
@@ -176,7 +217,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           if (!wide) {
             return Scaffold(
               backgroundColor: AppColors.sage,
-              body: SafeArea(bottom: false, child: body),
+              body: SafeArea(
+                bottom: false,
+                child: Stack(
+                  children: [
+                    NotificationListener<ScrollNotification>(
+                      onNotification: _handleMobileScroll,
+                      child: body,
+                    ),
+                    if (_showScrollTop)
+                      Positioned(
+                        right: AppSpacing.md,
+                        bottom: AppSpacing.md,
+                        child: _ScrollTopButton(onPressed: _scrollHomeToTop),
+                      ),
+                  ],
+                ),
+              ),
               bottomNavigationBar: _MobileNavBar(
                 selected: _destination,
                 onSelect: _select,
@@ -223,7 +280,7 @@ class _SideNav extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        children: <Widget>[
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: KkLogo(size: 38, wordmarkSize: 19, caption: 'Inventory'),
@@ -258,7 +315,7 @@ class _SideNav extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadius.input),
             ),
             child: Row(
-              children: [
+              children: <Widget>[
                 const Icon(
                   Icons.info_outline_rounded,
                   size: 16,
@@ -333,7 +390,7 @@ class _SideNavItemState extends State<_SideNavItem> {
               borderRadius: BorderRadius.circular(AppRadius.input),
             ),
             child: Row(
-              children: [
+              children: <Widget>[
                 Icon(
                   selected
                       ? widget.destination.activeIcon
@@ -367,79 +424,35 @@ class _MobileNavBar extends StatelessWidget {
   final HomeDestination selected;
   final ValueChanged<HomeDestination> onSelect;
 
-  /// Empat tujuan tersering; sisanya masuk lembar "Lainnya" supaya label
-  /// tidak terlipat jadi dua baris di layar sempit.
+  /// Empat tujuan utama; semuanya muat tanpa lembar "Lainnya" karena sidebar
+  /// kini juga hanya berisi empat menu.
   static const List<HomeDestination> primary = <HomeDestination>[
     HomeDestination.beranda,
     HomeDestination.monitoring,
-    HomeDestination.stockEntry,
     HomeDestination.reports,
+    HomeDestination.masterData,
   ];
-
-  static List<HomeDestination> get extra => HomeDestination.values
-      .where((HomeDestination destination) => !primary.contains(destination))
-      .toList();
-
-  Future<void> _openMore(BuildContext context) async {
-    final HomeDestination? picked = await showModalBottomSheet<HomeDestination>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                0,
-                AppSpacing.md,
-                AppSpacing.xs,
-              ),
-              child: Text(
-                'Menu lainnya',
-                style: Theme.of(sheetContext).textTheme.titleSmall,
-              ),
-            ),
-            for (final HomeDestination destination in extra)
-              ListTile(
-                leading: Icon(
-                  destination == selected
-                      ? destination.activeIcon
-                      : destination.icon,
-                  color: destination == selected
-                      ? AppColors.forest
-                      : AppColors.tealText,
-                ),
-                title: Text(destination.label),
-                trailing: destination == selected
-                    ? const Icon(Icons.check_rounded, size: 18)
-                    : null,
-                onTap: () => Navigator.pop(sheetContext, destination),
-              ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
-        ),
-      ),
-    );
-    if (picked != null) onSelect(picked);
-  }
 
   @override
   Widget build(BuildContext context) {
-    final bool moreSelected = extra.contains(selected);
     return Container(
       decoration: BoxDecoration(
         color: AppColors.white,
         border: Border(top: BorderSide(color: AppColors.hairline)),
-        boxShadow: AppColors.softShadow,
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.forest.withValues(alpha: 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, -4),
+          ),
+        ],
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 64,
+          height: 72,
           child: Row(
-            children: [
+            children: <Widget>[
               for (final HomeDestination destination in primary)
                 Expanded(
                   child: _MobileNavItem(
@@ -450,15 +463,6 @@ class _MobileNavBar extends StatelessWidget {
                     onTap: () => onSelect(destination),
                   ),
                 ),
-              Expanded(
-                child: _MobileNavItem(
-                  label: 'Lainnya',
-                  icon: Icons.more_horiz_rounded,
-                  activeIcon: Icons.more_horiz_rounded,
-                  selected: moreSelected,
-                  onTap: () => _openMore(context),
-                ),
-              ),
             ],
           ),
         ),
@@ -493,13 +497,17 @@ class _MobileNavItem extends StatelessWidget {
         onTap: onTap,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
-          children: [
+          children: <Widget>[
             AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              padding: EdgeInsets.symmetric(
+                horizontal: selected ? 14 : 12,
+                vertical: selected ? 6 : 5,
+              ),
               decoration: BoxDecoration(
-                color: selected ? AppColors.lime.withValues(alpha: 0.35) : null,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
+                color: selected ? AppColors.lime : Colors.transparent,
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Icon(
                 selected ? activeIcon : icon,
@@ -522,6 +530,38 @@ class _MobileNavItem extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ScrollTopButton extends StatelessWidget {
+  const _ScrollTopButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Kembali ke bagian atas',
+      child: Material(
+        color: AppColors.forest,
+        shape: const CircleBorder(),
+        elevation: 2,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: const SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(
+              Icons.keyboard_arrow_up_rounded,
+              color: AppColors.lime,
+              size: 25,
+            ),
+          ),
         ),
       ),
     );

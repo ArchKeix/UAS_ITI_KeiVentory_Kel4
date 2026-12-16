@@ -71,43 +71,76 @@ class MonitoringHeader extends StatelessWidget {
 
         final Widget refresh = Tooltip(
           message: 'Muat ulang data',
-          child: OutlinedButton.icon(
-            onPressed: refreshing ? null : onRefresh,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 42),
-              backgroundColor: AppColors.white,
-              foregroundColor: AppColors.forest,
-              side: BorderSide(color: AppColors.border),
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.input),
-              ),
-            ),
-            icon: refreshing
-                ? const SizedBox(
-                    width: 15,
-                    height: 15,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded, size: 18),
-            label: Text(
-              compact ? 'Muat ulang' : 'Muat ulang · $updateLabel',
-              style: text.labelMedium?.copyWith(
-                color: AppColors.forest,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          child: compact
+              ? IconButton(
+                  onPressed: refreshing ? null : onRefresh,
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.white,
+                    foregroundColor: AppColors.forest,
+                    side: BorderSide(color: AppColors.border),
+                    minimumSize: const Size(46, 46),
+                  ),
+                  icon: refreshing
+                      ? const SizedBox(
+                          width: 17,
+                          height: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 20),
+                )
+              : OutlinedButton.icon(
+                  onPressed: refreshing ? null : onRefresh,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    backgroundColor: AppColors.white,
+                    foregroundColor: AppColors.forest,
+                    side: BorderSide(color: AppColors.border),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(
+                    'Muat ulang · $updateLabel',
+                    style: text.labelMedium?.copyWith(
+                      color: AppColors.forest,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
         );
 
         if (compact) {
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              labels,
-              const SizedBox(height: AppSpacing.sm),
-              refresh,
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Pemantauan Inventaris',
+                      style: text.headlineMedium?.copyWith(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.7,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.lg),
+                  refresh,
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Pantau stok produk, bahan baku, riwayat perubahan, dan '
+                'produksi dalam satu tempat.',
+                style: text.bodySmall?.copyWith(color: AppColors.textMuted),
+              ),
             ],
           );
         }
@@ -214,16 +247,14 @@ class KkSummaryGrid extends StatelessWidget {
       builder: (context, constraints) {
         final double width = constraints.maxWidth;
         final List<(double, int)> stops =
-            breakpoints ??
-            const <(double, int)>[(360, 2), (980, 4)];
+            breakpoints ?? const <(double, int)>[(360, 2), (980, 4)];
         int columns = 1;
         for (final (double minWidth, int cols) in stops) {
           if (width >= minWidth) columns = cols;
         }
 
         const double gap = AppSpacing.sm;
-        final double itemWidth =
-            (width - gap * (columns - 1)) / columns;
+        final double itemWidth = (width - gap * (columns - 1)) / columns;
 
         return Wrap(
           spacing: gap,
@@ -308,7 +339,7 @@ class _SummaryTileState extends State<_SummaryTile> {
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
               color: _hovered ? AppColors.fieldHover : AppColors.white,
-              borderRadius: BorderRadius.circular(AppRadius.card - 6),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: _hovered
                     ? AppColors.teal.withValues(alpha: 0.35)
@@ -396,23 +427,25 @@ class MonitoringTabBar extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(AppRadius.card - 6),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.hairline),
         boxShadow: AppColors.softShadow,
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
-        child: Row(
-          children: [
-            for (final MonitoringTab tab in MonitoringTab.values)
-              _TabButton(
-                tab: tab,
-                selected: tab == selected,
-                onTap: () => onChanged(tab),
-              ),
-          ],
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Row(
+            children: [
+              for (final MonitoringTab tab in MonitoringTab.values)
+                Expanded(
+                  child: _TabButton(
+                    tab: tab,
+                    selected: tab == selected,
+                    onTap: () => onChanged(tab),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -447,24 +480,29 @@ class _TabButton extends StatelessWidget {
             vertical: 10,
           ),
           decoration: BoxDecoration(
-            color: selected ? AppColors.forest : Colors.transparent,
-            borderRadius: BorderRadius.circular(AppRadius.input),
+            color: selected ? AppColors.lime : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 tab.icon,
                 size: 17,
-                color: selected ? AppColors.lime : AppColors.textMuted,
+                color: selected ? AppColors.forest : AppColors.textMuted,
               ),
               const SizedBox(width: 7),
-              Text(
-                tab.label,
-                style: text.labelLarge?.copyWith(
-                  color: selected ? AppColors.white : AppColors.forest,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
+              Flexible(
+                child: Text(
+                  tab.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: text.labelLarge?.copyWith(
+                    color: selected ? AppColors.white : AppColors.forest,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
