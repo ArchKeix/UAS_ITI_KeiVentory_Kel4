@@ -23,7 +23,14 @@ class ApiAuthRepository implements AuthRepository {
       throw AuthException('Alamat API belum dikonfigurasi.');
     }
     final token = auth ? await _storage.read(key: _tokenKey) : null;
-    final headers = <String, String>{'Accept': 'application/json', 'Content-Type': 'application/json'};
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      // Cloudflare pada reversek.my.id memblokir sebagian user-agent default
+      // Dart. Gunakan identitas aplikasi yang stabil agar request Android tidak
+      // dianggap sebagai browser signature yang dilarang.
+      'User-Agent': 'KeikaicraftInventory/1.0 (Android)',
+    };
     if (token != null) headers['Authorization'] = 'Bearer $token';
     final request = http.Request(method, _uri(path))..headers.addAll(headers);
     if (body != null) request.body = jsonEncode(body);
